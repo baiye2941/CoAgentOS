@@ -10,6 +10,11 @@ chromadb
 llama_index==0.10.19
 llama_index_core==0.10.19
 numpy==1.24.3
+# 显式锁定嵌入/列存链: 上游依赖近期已不再传递引入 datasets/pyarrow,
+# 仅靠 .ide/constraints.txt 约束不会安装它们, 导致镜像自检 ImportError。
+# 版本须与 pyproject.toml、.ide/constraints.txt 保持一致 (numpy 1.24 ABI)。
+pyarrow==16.1.0
+datasets==2.16.1
 soundfile
 git+https://github.com/agiresearch/Cerebrum.git
 prompt_toolkit
