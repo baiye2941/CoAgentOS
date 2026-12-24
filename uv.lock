@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.10, <3.12"
 resolution-markers = [
     "python_full_version >= '3.11.5' and sys_platform == 'win32'",
@@ -540,6 +540,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "qdrant-client" },
     { name = "redis" },
+    { name = "requests" },
     { name = "rich" },
     { name = "scikit-learn", version = "1.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "scikit-learn", version = "1.9.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -592,6 +593,7 @@ requires-dist = [
     { name = "pyyaml" },
     { name = "qdrant-client" },
     { name = "redis", specifier = ">=4.5.1" },
+    { name = "requests" },
     { name = "rich" },
     { name = "scikit-learn" },
     { name = "sentence-transformers" },
@@ -3913,10 +3915,31 @@ version = "0.1.0"
 source = { editable = "sysdoctor" }
 dependencies = [
     { name = "pydantic" },
+    { name = "requests" },
+]
+
+[package.optional-dependencies]
+aios = [
+    { name = "aios-agent-sdk" },
+]
+studio = [
+    { name = "fastapi" },
+    { name = "pyyaml" },
+    { name = "requests" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2.7.0" }]
+requires-dist = [
+    { name = "aios-agent-sdk", marker = "extra == 'aios'", editable = "Cerebrum" },
+    { name = "fastapi", marker = "extra == 'studio'" },
+    { name = "pydantic", specifier = ">=2.7.0" },
+    { name = "pyyaml", marker = "extra == 'studio'" },
+    { name = "requests", specifier = ">=2.31.0" },
+    { name = "requests", marker = "extra == 'studio'", specifier = ">=2.31.0" },
+    { name = "uvicorn", marker = "extra == 'studio'" },
+]
+provides-extras = ["studio", "aios"]
 
 [[package]]
 name = "tenacity"
