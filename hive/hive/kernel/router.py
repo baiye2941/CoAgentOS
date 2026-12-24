@@ -22,6 +22,7 @@ from __future__ import annotations
 
 # math.ceil：把 token 预估换算成 KV 块数，必须向上取整。
 import math
+
 # dataclass：Replica / 请求 / 决策都用它，少写样板代码。
 from dataclasses import dataclass, field
 
@@ -235,7 +236,9 @@ def choose_replica(
     #    若直接写 `request.model not in replica.models` 就会把"通配副本"全排除掉。
     if request.model:
         model_compatible = [
-            replica for replica in capable if not replica.models or request.model in replica.models
+            replica
+            for replica in capable
+            if not replica.models or request.model in replica.models
         ]
         if not model_compatible:
             # 单独一个 reason：这和"能力不支持"是两回事，看板要能区分
@@ -269,7 +272,9 @@ def choose_replica(
         cost_score = 1.0 / (1.0 + replica.cost_per_token)
         # 前缀：命中得 1 分，不命中得 0 分。
         prefix_score = (
-            1.0 if request.prefix_hash and request.prefix_hash in replica.prefix_hashes else 0.0
+            1.0
+            if request.prefix_hash and request.prefix_hash in replica.prefix_hashes
+            else 0.0
         )
 
         scores[replica.name] = (

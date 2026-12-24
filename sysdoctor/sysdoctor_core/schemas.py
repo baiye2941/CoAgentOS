@@ -126,7 +126,9 @@ class CompactDiagnosis(StrictModel):
     def to_diagnosis(self) -> "Diagnosis":
         return Diagnosis(
             root_causes=[
-                RootCause(id=f"rc{index}", summary=item.s, findings=item.f, confidence=item.c)
+                RootCause(
+                    id=f"rc{index}", summary=item.s, findings=item.f, confidence=item.c
+                )
                 for index, item in enumerate(self.rc, 1)
             ],
             actions=[],

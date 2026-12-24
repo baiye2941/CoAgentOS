@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""组合故障注入与录制：让 SysDoctor 在真实 Linux 证据上演示。
+"""组合故障注入与录制：在真实 Linux 证据上构造跨领域组合故障演示。
 
-场景不是把四个互不相干的异常拼在一起，而是启动一个用户态 `demo-svc`：
-    1. 它持续占满约一个 CPU 核（resource 证据）；
-    2. 它监听 TCP 端口并保留已断开的连接（net 的 CLOSE_WAIT 证据）；
-    3. 它把重复的错误日志写入 journal/syslog，日志里带 pid/port/path（log 证据）；
-    4. 它的数据目录位于一个小型 ext4 loop 挂载点，该挂载点被填到 >90%（disk 证据）。
-
-这些异常通过同一个 pid、port、path 关联，正好对应 SysDoctor 要证明的
-“跨领域组合故障诊断”。所有动作都是可清理的用户态注入；挂载需要 sudo，
-因为普通用户不能创建 loop 挂载。
+注入以单个用户态 `demo-svc` 为共同主体，四类异常通过同一 pid/port/path 关联：
+    1. 持续占满约一个 CPU 核（resource 证据）；
+    2. 监听 TCP 端口并保留已断开的连接（net 的 CLOSE_WAIT 证据）；
+    3. 向 journal/syslog 写重复错误日志，日志带 pid/port/path（log 证据）；
+    4. 数据目录位于小型 ext4 loop 挂载点，填充至 >90%（disk 证据）。
+所有注入均可清理；仅 mount/losetup 需要 sudo，普通用户不能创建 loop 挂载。
 
 常用流程：
     python sysdoctor/scenarios/composed_fault.py start
@@ -108,7 +105,9 @@ while True:
 '''
 
 
-def run(cmd: list[str], *, sudo: bool = False, check: bool = True) -> subprocess.CompletedProcess:
+def run(
+    cmd: list[str], *, sudo: bool = False, check: bool = True
+) -> subprocess.CompletedProcess:
     """运行无 shell 命令；sudo 统一加 -n，避免演示脚本在密码提示处卡死。"""
     argv = ["sudo", "-n", *cmd] if sudo else cmd
     proc = subprocess.run(argv, capture_output=True, text=True, check=False)
@@ -157,7 +156,7 @@ def fill_mount(mount: Path, target_pct: float) -> None:
     blob = data / "blob"
     with blob.open("wb") as f:
         while shutil.disk_usage(mount).used < target:
-            # 1MiB 小块让目标百分比比较可控；128MiB 演示盘最多写一百多次。
+            # 1MiB 小块便于精确控制目标百分比；128MiB 演示盘最多写一百多次。
             try:
                 f.write(b"\0" * 1024 * 1024)
                 f.flush()
@@ -193,7 +192,11 @@ def cleanup_mount(workdir: Path) -> None:
     """卸载 loop 并脱离 loop 设备；每一步幂等，允许重复 stop。"""
     mount = workdir / "mnt"
     image = workdir / "disk.img"
-    if mount.exists() and subprocess.run(["mountpoint", "-q", str(mount)], check=False).returncode == 0:
+    if (
+        mount.exists()
+        and subprocess.run(["mountpoint", "-q", str(mount)], check=False).returncode
+        == 0
+    ):
         run(["umount", str(mount)], sudo=True)
     if image.exists():
         losetup = run(["losetup", "-j", str(image)], sudo=True, check=False).stdout
@@ -206,9 +209,11 @@ def cleanup_mount(workdir: Path) -> None:
 def start(args: argparse.Namespace) -> dict:
     # 只允许普通用户启动：脚本内部会为 mount/losetup 精确提权。
     # 若整个脚本用 sudo 跑，demo-svc 会变成 root，root 的 syslog 进入系统日志，
-    # 普通用户运行的 sysprobe 反而读不到，跨域日志关联会神秘消失。
+    # 普通用户运行的 sysprobe 反而读不到，跨域日志关联会失效。
     if os.geteuid() == 0:
-        raise RuntimeError("请以普通用户运行 start；脚本只在 mount/losetup/chown 时内部使用 sudo")
+        raise RuntimeError(
+            "请以普通用户运行 start；脚本只在 mount/losetup/chown 时内部使用 sudo"
+        )
     workdir = Path(args.workdir).resolve()
     if meta_path(workdir).exists():
         stop_namespace = argparse.Namespace(workdir=str(workdir))
@@ -266,7 +271,9 @@ def start(args: argparse.Namespace) -> dict:
             "run_id": run_id,
             "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
-        meta_path(workdir).write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        meta_path(workdir).write_text(
+            json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         print(json.dumps(meta, ensure_ascii=False, indent=2))
         return meta
     except Exception:
@@ -315,14 +322,24 @@ def status(args: argparse.Namespace) -> int:
         "process_alive": process_alive(pid),
         "close_wait": close_wait_count(int(meta["port"])),
         "disk_use_pct": round(usage.used / usage.total * 100, 1) if usage else None,
-        "comm": Path(f"/proc/{pid}/comm").read_text().strip() if process_alive(pid) else "",
+        "comm": Path(f"/proc/{pid}/comm").read_text().strip()
+        if process_alive(pid)
+        else "",
     }
     print(json.dumps(out, ensure_ascii=False, indent=2))
     # status 的期望值必须跟随注入参数：健康场景本来就没有 CLOSE_WAIT/满盘，
     # 不能拿组合故障阈值把它误判成故障注入失败。
     expected_clients = int(meta.get("clients", 100))
-    network_ok = out["close_wait"] >= expected_clients if expected_clients else out["close_wait"] >= 0
-    disk_ok = (out["disk_use_pct"] or 0) >= 90 if float(meta.get("fill_pct", 93)) >= 90 else usage is not None
+    network_ok = (
+        out["close_wait"] >= expected_clients
+        if expected_clients
+        else out["close_wait"] >= 0
+    )
+    disk_ok = (
+        (out["disk_use_pct"] or 0) >= 90
+        if float(meta.get("fill_pct", 93)) >= 90
+        else usage is not None
+    )
     ok = out["process_alive"] and network_ok and disk_ok
     return 0 if ok else 1
 
@@ -331,7 +348,9 @@ def record(args: argparse.Namespace) -> int:
     """复用 sysprobe 自带 record；这里不加第二套录制逻辑，避免两边格式分叉。"""
     binary = Path(args.sysprobe_bin).resolve()
     if not binary.exists():
-        raise FileNotFoundError(f"找不到 sysprobe：binary={binary}（先 cargo build --release）")
+        raise FileNotFoundError(
+            f"找不到 sysprobe：binary={binary}（先 cargo build --release）"
+        )
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     run([str(binary), "record", "--dir", str(out), "--since", args.since])
@@ -346,12 +365,30 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     start_parser = sub.add_parser("start", help="启动组合故障")
-    start_parser.add_argument("--port", type=int, default=18080, help="demo-svc 监听端口")
-    start_parser.add_argument("--clients", type=int, default=120, help="CLOSE_WAIT 客户端数量")
-    start_parser.add_argument("--disk-mb", type=int, default=128, help="ext4 loop 盘大小 MiB")
-    start_parser.add_argument("--fill-pct", type=float, default=93.0, help="填充目标百分比")
-    start_parser.add_argument("--no-cpu", dest="cpu", action="store_false", help="关闭单核忙循环，用于隔离磁盘/网络场景")
-    start_parser.add_argument("--no-log", dest="log", action="store_false", help="关闭持续错误日志，用于健康负对照")
+    start_parser.add_argument(
+        "--port", type=int, default=18080, help="demo-svc 监听端口"
+    )
+    start_parser.add_argument(
+        "--clients", type=int, default=120, help="CLOSE_WAIT 客户端数量"
+    )
+    start_parser.add_argument(
+        "--disk-mb", type=int, default=128, help="ext4 loop 盘大小 MiB"
+    )
+    start_parser.add_argument(
+        "--fill-pct", type=float, default=93.0, help="填充目标百分比"
+    )
+    start_parser.add_argument(
+        "--no-cpu",
+        dest="cpu",
+        action="store_false",
+        help="关闭单核忙循环，用于隔离磁盘/网络场景",
+    )
+    start_parser.add_argument(
+        "--no-log",
+        dest="log",
+        action="store_false",
+        help="关闭持续错误日志，用于健康负对照",
+    )
     start_parser.set_defaults(func=start)
 
     stop_parser = sub.add_parser("stop", help="停止并清理组合故障")

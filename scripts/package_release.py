@@ -1,16 +1,10 @@
 #!/usr/bin/env python3
-"""Build a clean, verifiable, colleague-ready CoAgentOS Studio release archive.
+"""Build a verifiable CoAgentOS Studio release archive.
 
-Features:
-- Strict exclusion of VCS state, local virtualenvs, caches, model weights, logs,
-  and local secret/config files (.env, .env.local, AIOS/aios/config/config.yaml).
-- Hard secret-scan gate that aborts packaging if any forbidden file or obvious
-  private-key/token pattern slips into the archive set.
-- Cross-platform LF normalization and 0o755 executable bits for all `*.sh`
-  scripts (and any bundled Linux `sysprobe` binary) inside the zip archive.
-- Optional offline Python 3.11 `wheelhouse/` bundling (`--with-wheelhouse`).
-- Generates `RELEASE_MANIFEST.json` inside the archive plus `<zipname>.sha256`
-  alongside it for tamper-evident distribution.
+Excludes VCS state, virtualenvs, caches, model weights, logs, and local
+secret/config files; a secret-scan gate aborts packaging if any forbidden path
+or key pattern slips in. Emits `RELEASE_MANIFEST.json` plus `<zipname>.sha256`
+for tamper-evident distribution.
 """
 
 from __future__ import annotations
@@ -100,12 +94,29 @@ FORBIDDEN_EXACT_REL_PATHS = frozenset({"aios/aios/config/config.yaml"})
 
 # High-signal secret patterns checked only on small text configuration files.
 _SECRET_CONTENT_PATTERNS = (
-    ("private_key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
+    (
+        "private_key",
+        re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+    ),
     ("github_token", re.compile(r"\bghp_[A-Za-z0-9]{36}\b")),
     ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z\-_]{35}\b")),
     ("openai_like_key", re.compile(r"\bsk-[A-Za-z0-9]{32,}\b")),
 )
-_CONTENT_SCAN_SUFFIXES = frozenset({".yaml", ".yml", ".json", ".toml", ".ini", ".cfg", ".conf", ".env", ".sh", ".cmd", ".ps1"})
+_CONTENT_SCAN_SUFFIXES = frozenset(
+    {
+        ".yaml",
+        ".yml",
+        ".json",
+        ".toml",
+        ".ini",
+        ".cfg",
+        ".conf",
+        ".env",
+        ".sh",
+        ".cmd",
+        ".ps1",
+    }
+)
 
 # Studio wheelhouse packages for offline `--mode demo --with-wheelhouse`.
 DEMO_WHEELHOUSE_REQS = (
@@ -179,13 +190,31 @@ def is_forbidden_arcname(arcname: str) -> str | None:
 
     if lower_norm in FORBIDDEN_EXACT_REL_PATHS:
         return f"forbidden local config file: {norm}"
-    if any(p in {".git", ".coagent", ".venv", "venv", "dist", "node_modules", "__pycache__", ".pytest_cache"} for p in lower_parts[:-1]):
+    if any(
+        p
+        in {
+            ".git",
+            ".coagent",
+            ".venv",
+            "venv",
+            "dist",
+            "node_modules",
+            "__pycache__",
+            ".pytest_cache",
+        }
+        for p in lower_parts[:-1]
+    ):
         return f"forbidden excluded directory in path: {norm}"
     if _is_env_secret_name(name_lower):
         return f"forbidden env secret file: {norm}"
-    if name_lower in EXCLUDED_EXACT_FILENAMES or any(name_lower.endswith(sfx) for sfx in (".pem", ".pfx", ".p12")):
+    if name_lower in EXCLUDED_EXACT_FILENAMES or any(
+        name_lower.endswith(sfx) for sfx in (".pem", ".pfx", ".p12")
+    ):
         return f"forbidden key/certificate file: {norm}"
-    if any(name_lower.endswith(sfx) for sfx in (".gguf", ".safetensors", ".part", ".log", ".pyc", ".pyo")):
+    if any(
+        name_lower.endswith(sfx)
+        for sfx in (".gguf", ".safetensors", ".part", ".log", ".pyc", ".pyo")
+    ):
         return f"forbidden weight/cache/log artifact: {norm}"
     return None
 
@@ -313,7 +342,9 @@ def _summarize_model_catalog(catalog_path: Path = CATALOG_PATH) -> dict[str, Any
     }
 
 
-def collect_repo_files(repo_root: Path, *, mode: str = "demo") -> list[tuple[str, Path]]:
+def collect_repo_files(
+    repo_root: Path, *, mode: str = "demo"
+) -> list[tuple[str, Path]]:
     """Walk `repo_root` and return sorted `(arcname, source_path)` pairs."""
     root = repo_root.resolve()
     entries: list[tuple[str, Path]] = []
@@ -343,7 +374,9 @@ def collect_repo_files(repo_root: Path, *, mode: str = "demo") -> list[tuple[str
     return entries
 
 
-def validate_archive_entries(entries: list[tuple[str, Path]], *, scan_content: bool = True) -> list[str]:
+def validate_archive_entries(
+    entries: list[tuple[str, Path]], *, scan_content: bool = True
+) -> list[str]:
     """Verify no forbidden secret paths or obvious key literals slip into the package."""
     violations: list[str] = []
     seen: set[str] = set()
@@ -369,12 +402,16 @@ def validate_archive_entries(entries: list[tuple[str, Path]], *, scan_content: b
                         text = ""
                     for label, pat in _SECRET_CONTENT_PATTERNS:
                         if pat.search(text):
-                            violations.append(f"potential secret ({label}) detected in {arcname}")
+                            violations.append(
+                                f"potential secret ({label}) detected in {arcname}"
+                            )
                             break
     return violations
 
 
-def _download_wheelhouse(dest_dir: Path, *, mode: str, repo_root: Path) -> dict[str, Any]:
+def _download_wheelhouse(
+    dest_dir: Path, *, mode: str, repo_root: Path
+) -> dict[str, Any]:
     """Download Python 3.11 wheels into `dest_dir` for offline installation."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     cache_dir = repo_root / ".coagent" / "cache" / "pip"
@@ -388,7 +425,15 @@ def _download_wheelhouse(dest_dir: Path, *, mode: str, repo_root: Path) -> dict[
         if uv and (repo_root / "uv.lock").is_file():
             export_path = dest_dir / "_requirements.txt"
             proc = subprocess.run(
-                [uv, "export", "--no-hashes", "--no-emit-project", "--no-dev", "-o", str(export_path)],
+                [
+                    uv,
+                    "export",
+                    "--no-hashes",
+                    "--no-emit-project",
+                    "--no-dev",
+                    "-o",
+                    str(export_path),
+                ],
                 cwd=repo_root,
                 env=env,
                 capture_output=True,
@@ -404,7 +449,6 @@ def _download_wheelhouse(dest_dir: Path, *, mode: str, repo_root: Path) -> dict[
     else:
         req_args = reqs
 
-    # Use current interpreter's pip when available; otherwise explain clearly.
     pip_check = subprocess.run(
         [sys.executable, "-m", "pip", "--version"],
         capture_output=True,
@@ -442,7 +486,9 @@ def _download_wheelhouse(dest_dir: Path, *, mode: str, repo_root: Path) -> dict[
             str(dest_dir),
             *req_args,
         ]
-        proc2 = subprocess.run(fallback_cmd, env=env, capture_output=True, text=True, check=False)
+        proc2 = subprocess.run(
+            fallback_cmd, env=env, capture_output=True, text=True, check=False
+        )
         if proc2.returncode != 0:
             raise RuntimeError(f"pip download failed:\n{proc2.stderr or proc2.stdout}")
 
@@ -450,9 +496,15 @@ def _download_wheelhouse(dest_dir: Path, *, mode: str, repo_root: Path) -> dict[
     if export_tmp.exists():
         export_tmp.unlink()
 
-    wheels = sorted(p for p in dest_dir.iterdir() if p.is_file() and p.suffix in (".whl", ".gz", ".zip"))
+    wheels = sorted(
+        p
+        for p in dest_dir.iterdir()
+        if p.is_file() and p.suffix in (".whl", ".gz", ".zip")
+    )
     if not wheels:
-        raise RuntimeError("Wheelhouse download completed but produced zero wheel files.")
+        raise RuntimeError(
+            "Wheelhouse download completed but produced zero wheel files."
+        )
     return {
         "path": "wheelhouse",
         "wheel_count": len(wheels),
@@ -465,7 +517,10 @@ def _make_zip_info(arcname: str, src: Path, *, executable: bool) -> zipfile.ZipI
     """Create a deterministic Unix-flagged ZipInfo entry."""
     mtime = src.stat().st_mtime
     dt = time.gmtime(max(mtime, 315532800.0))  # ZIP epoch floor: 1980-01-01
-    info = zipfile.ZipInfo(filename=arcname, date_time=(dt.tm_year, dt.tm_mon, dt.tm_mday, dt.tm_hour, dt.tm_min, dt.tm_sec))
+    info = zipfile.ZipInfo(
+        filename=arcname,
+        date_time=(dt.tm_year, dt.tm_mon, dt.tm_mday, dt.tm_hour, dt.tm_min, dt.tm_sec),
+    )
     info.compress_type = zipfile.ZIP_DEFLATED
     info.create_system = 3  # Unix so unzip/Python preserve POSIX mode bits
     info.external_attr = _ZIP_MODE_EXEC if executable else _ZIP_MODE_FILE
@@ -487,7 +542,9 @@ def build_release(
         raise ValueError(f"Unsupported mode: {mode!r} (expected 'demo' or 'full')")
 
     root = repo_root.resolve()
-    ver = (version or read_project_version(root / "sysdoctor" / "pyproject.toml")).strip()
+    ver = (
+        version or read_project_version(root / "sysdoctor" / "pyproject.toml")
+    ).strip()
     if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,40}$", ver):
         raise ValueError(f"Invalid version string: {ver!r}")
 
@@ -519,7 +576,9 @@ def build_release(
         }
         extra_entries.append((_BUNDLE_SYSPROBE_ARC, sp, True))
 
-    total_est_bytes = sum(src.stat().st_size for _, src in entries) + (bundled_sysprobe["size_bytes"] if bundled_sysprobe else 0)
+    total_est_bytes = sum(src.stat().st_size for _, src in entries) + (
+        bundled_sysprobe["size_bytes"] if bundled_sysprobe else 0
+    )
     sh_count = sum(1 for arc, _ in entries if arc.lower().endswith(".sh"))
     git_sha, git_dirty = _git_metadata(root)
     catalog_summary = _summarize_model_catalog(root / "scripts" / "model_catalog.json")
@@ -544,7 +603,9 @@ def build_release(
 
     target_out.mkdir(parents=True, exist_ok=True)
     wheelhouse_info: dict[str, Any] | None = None
-    tmp_zip_fd, tmp_zip_str = tempfile.mkstemp(prefix=".coagent-pkg-", suffix=".zip", dir=str(target_out))
+    tmp_zip_fd, tmp_zip_str = tempfile.mkstemp(
+        prefix=".coagent-pkg-", suffix=".zip", dir=str(target_out)
+    )
     os.close(tmp_zip_fd)
     tmp_zip = Path(tmp_zip_str)
 
@@ -553,7 +614,9 @@ def build_release(
             whl_entries: list[tuple[str, Path, bool]] = []
             if with_wheelhouse:
                 whl_dir = Path(whl_tmp) / "wheelhouse"
-                wheelhouse_info = _download_wheelhouse(whl_dir, mode=mode, repo_root=root)
+                wheelhouse_info = _download_wheelhouse(
+                    whl_dir, mode=mode, repo_root=root
+                )
                 for wf in sorted(whl_dir.iterdir()):
                     if wf.is_file():
                         whl_entries.append((f"wheelhouse/{wf.name}", wf, False))
@@ -561,17 +624,23 @@ def build_release(
             manifest_files: dict[str, dict[str, Any]] = {}
             total_written_bytes = 0
 
-            with zipfile.ZipFile(tmp_zip, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-                all_items: list[tuple[str, Path, bool]] = [
-                    (arc, src, arc.lower().endswith(".sh")) for arc, src in entries
-                ] + extra_entries + whl_entries
+            with zipfile.ZipFile(
+                tmp_zip, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6
+            ) as zf:
+                all_items: list[tuple[str, Path, bool]] = (
+                    [(arc, src, arc.lower().endswith(".sh")) for arc, src in entries]
+                    + extra_entries
+                    + whl_entries
+                )
                 all_items.sort(key=lambda item: item[0])
 
                 for arcname, src, is_exec in all_items:
                     # Re-check forbidden paths right before writing bytes into the zip.
                     reason = is_forbidden_arcname(arcname)
                     if reason:
-                        raise RuntimeError(f"Secret gate tripped while writing archive: {reason}")
+                        raise RuntimeError(
+                            f"Secret gate tripped while writing archive: {reason}"
+                        )
                     raw = src.read_bytes()
                     if arcname.lower().endswith(".sh"):
                         raw = normalize_shell_lf(raw)
@@ -591,7 +660,9 @@ def build_release(
                     "mode": mode,
                     "git_sha": git_sha,
                     "git_dirty": git_dirty,
-                    "built_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                    "built_at_utc": datetime.now(timezone.utc)
+                    .isoformat(timespec="seconds")
+                    .replace("+00:00", "Z"),
                     "built_on": platform.platform(),
                     "model_catalog": catalog_summary,
                     "bundled_sysprobe": bundled_sysprobe,
@@ -600,8 +671,12 @@ def build_release(
                     "total_bytes": total_written_bytes,
                     "files": manifest_files,
                 }
-                manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-                m_info = zipfile.ZipInfo(filename=_MANIFEST_ARC, date_time=time.gmtime()[:6])
+                manifest_bytes = (
+                    json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+                ).encode("utf-8")
+                m_info = zipfile.ZipInfo(
+                    filename=_MANIFEST_ARC, date_time=time.gmtime()[:6]
+                )
                 m_info.compress_type = zipfile.ZIP_DEFLATED
                 m_info.create_system = 3
                 m_info.external_attr = _ZIP_MODE_FILE
@@ -636,20 +711,47 @@ def build_release(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Package CoAgentOS Studio into a clean distributable zip archive.")
-    parser.add_argument("--out-dir", default="dist", help="Output directory (default: dist)")
-    parser.add_argument("--version", default="", help="Override package version (default: sysdoctor/pyproject.toml)")
-    parser.add_argument("--mode", choices=["demo", "full"], default="demo", help="Archive profile: demo or full (default: demo)")
-    parser.add_argument("--with-wheelhouse", action="store_true", help="Bundle offline Python 3.11 wheels under wheelhouse/")
-    parser.add_argument("--sysprobe-bin", default="", help="Optional prebuilt Linux x86_64 sysprobe binary to bundle")
-    parser.add_argument("--dry-run", action="store_true", help="Validate exclusions and print release plan without writing zip")
+    parser = argparse.ArgumentParser(
+        description="Package CoAgentOS Studio into a clean distributable zip archive."
+    )
+    parser.add_argument(
+        "--out-dir", default="dist", help="Output directory (default: dist)"
+    )
+    parser.add_argument(
+        "--version",
+        default="",
+        help="Override package version (default: sysdoctor/pyproject.toml)",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["demo", "full"],
+        default="demo",
+        help="Archive profile: demo or full (default: demo)",
+    )
+    parser.add_argument(
+        "--with-wheelhouse",
+        action="store_true",
+        help="Bundle offline Python 3.11 wheels under wheelhouse/",
+    )
+    parser.add_argument(
+        "--sysprobe-bin",
+        default="",
+        help="Optional prebuilt Linux x86_64 sysprobe binary to bundle",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Validate exclusions and print release plan without writing zip",
+    )
     parser.add_argument("--json", action="store_true", help="Emit JSON result summary")
     args = parser.parse_args(argv)
 
     try:
         summary = build_release(
             repo_root=REPO_ROOT,
-            out_dir=(REPO_ROOT / args.out_dir) if not Path(args.out_dir).is_absolute() else Path(args.out_dir),
+            out_dir=(REPO_ROOT / args.out_dir)
+            if not Path(args.out_dir).is_absolute()
+            else Path(args.out_dir),
             version=args.version or None,
             mode=args.mode,
             with_wheelhouse=args.with_wheelhouse,
@@ -658,7 +760,11 @@ def main(argv: list[str] | None = None) -> int:
         )
     except Exception as exc:
         if args.json:
-            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))
+            print(
+                json.dumps(
+                    {"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2
+                )
+            )
         else:
             print(f"[FAIL] {exc}", file=sys.stderr)
         return 1
@@ -670,15 +776,23 @@ def main(argv: list[str] | None = None) -> int:
     tag = "DRY-RUN" if summary["dry_run"] else "OK"
     print(f"[{tag}] CoAgentOS-Studio {summary['mode']} v{summary['version']}")
     print(f"  archive:      {summary['zip_path']}")
-    print(f"  files:        {summary['file_count']} (LF-normalized *.sh: {summary['shell_scripts_normalized_lf']})")
+    print(
+        f"  files:        {summary['file_count']} (LF-normalized *.sh: {summary['shell_scripts_normalized_lf']})"
+    )
     print(f"  secret scan:  {summary['secret_scan']}")
     if summary.get("bundled_sysprobe"):
         sp = summary["bundled_sysprobe"]
         elf_note = "ELF" if sp["is_elf"] else "WARNING: not ELF header"
-        print(f"  sysprobe:     {sp['path']} ({sp['size_bytes']} B, sha256={sp['sha256'][:12]}…, {elf_note})")
+        print(
+            f"  sysprobe:     {sp['path']} ({sp['size_bytes']} B, sha256={sp['sha256'][:12]}…, {elf_note})"
+        )
     if summary["dry_run"]:
-        print(f"  est. size:    {summary['estimated_bytes'] / (1024**2):.2f} MB uncompressed")
-        print(f"  wheelhouse:   {'planned' if summary['with_wheelhouse'] else 'skipped'}")
+        print(
+            f"  est. size:    {summary['estimated_bytes'] / (1024**2):.2f} MB uncompressed"
+        )
+        print(
+            f"  wheelhouse:   {'planned' if summary['with_wheelhouse'] else 'skipped'}"
+        )
     else:
         print(f"  zip size:     {summary['zip_bytes'] / (1024**2):.2f} MB")
         print(f"  zip sha256:   {summary['zip_sha256']}")

@@ -7,7 +7,7 @@
     uv run python sysdoctor/eval/compare_parallel.py serial.trace.jsonl parallel.trace.jsonl --json
 
 比赛原文要求：并发完成总时间相比串行减少不少于 20%。
-这个脚本输出 speedup、时间减少比例和是否达标，避免答辩时手工按计算器。
+输出 speedup、时间减少比例与是否达标。
 """
 
 import argparse
@@ -17,12 +17,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sysdoctor_core.trace_eval import compare_durations, load_trace  # noqa: E402
+from sysdoctor_core.trace_eval import compare_durations, load_trace
 
 
 def main() -> int:
     """命令行入口。返回 0/1，1 表示未达到 20% 或输入文件有问题。"""
-    parser = argparse.ArgumentParser(description="比较 SysDoctor 串行/并行 trace 的总耗时")
+    parser = argparse.ArgumentParser(
+        description="比较 SysDoctor 串行/并行 trace 的总耗时"
+    )
     parser.add_argument("serial", help="串行运行 trace（max_parallel=1）")
     parser.add_argument("parallel", help="并行运行 trace（max_parallel>1）")
     parser.add_argument("--json", action="store_true", help="只输出机器可读 JSON")
@@ -33,7 +35,6 @@ def main() -> int:
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
-        # f-string 里的 :.1f / :.2f 是格式化语法：分别保留 1/2 位小数。
         print(f"串行总耗时: {result['serial_ms']:.1f} ms")
         print(f"并行总耗时: {result['parallel_ms']:.1f} ms")
         print(f"加速比: {result['speedup']:.2f}x")

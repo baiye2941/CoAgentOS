@@ -5,11 +5,12 @@
 """
 
 import pytest
-
 from hive.kernel.scheduler import AdaptiveBatcher, BatchConfig, ModelRequest, Priority
 
 
-def make_request(rid: str, priority: Priority, enqueue_at: float, est_tokens: int = 100):
+def make_request(
+    rid: str, priority: Priority, enqueue_at: float, est_tokens: int = 100
+):
     """造一个请求，enqueue_at 显式传入，方便控制等待时间。"""
     return ModelRequest(
         request_id=rid,
@@ -42,7 +43,9 @@ def test_normal_request_waits_for_aggregation_window():
 
 def test_max_wait_forces_dispatch_even_if_batch_not_full():
     """等到 max_wait 就必须发车，不能继续攒。"""
-    batcher = AdaptiveBatcher(BatchConfig(min_wait_ms=5, max_wait_ms=50, max_batch_size=16))
+    batcher = AdaptiveBatcher(
+        BatchConfig(min_wait_ms=5, max_wait_ms=50, max_batch_size=16)
+    )
     batcher.submit(make_request("n1", Priority.NORMAL, enqueue_at=1.000))
 
     batch = batcher.next_batch(now=1.060)  # 等了 60ms
@@ -114,7 +117,9 @@ def test_fifo_within_same_priority():
 def test_oversized_interactive_request_still_dispatches():
     """单个交互请求超过 token 预算时，也要让它单独发车，不能永远卡住。"""
     batcher = AdaptiveBatcher(BatchConfig(min_wait_ms=0, max_batch_tokens=100))
-    batcher.submit(make_request("big", Priority.INTERACTIVE, enqueue_at=1.0, est_tokens=500))
+    batcher.submit(
+        make_request("big", Priority.INTERACTIVE, enqueue_at=1.0, est_tokens=500)
+    )
 
     batch = batcher.next_batch(now=1.0)
     assert [r.request_id for r in batch] == ["big"]
@@ -155,7 +160,9 @@ def test_expired_normal_request_skips_min_wait():
     它已经违约了，再攒 50ms 只会让违约变成超时；
     但优先级顺序不变，它仍排在交互请求后面。
     """
-    batcher = AdaptiveBatcher(BatchConfig(min_wait_ms=50, max_wait_ms=100, max_batch_size=8))
+    batcher = AdaptiveBatcher(
+        BatchConfig(min_wait_ms=50, max_wait_ms=100, max_batch_size=8)
+    )
     batcher.submit(
         ModelRequest(
             request_id="n1",
@@ -173,7 +180,9 @@ def test_expired_normal_request_skips_min_wait():
 
 def test_expired_oversized_normal_request_dispatches_alone():
     """过期请求自己就超过 token 预算时，允许单独发车，避免永久卡住。"""
-    batcher = AdaptiveBatcher(BatchConfig(min_wait_ms=50, max_wait_ms=100, max_batch_tokens=100))
+    batcher = AdaptiveBatcher(
+        BatchConfig(min_wait_ms=50, max_wait_ms=100, max_batch_tokens=100)
+    )
     batcher.submit(
         ModelRequest(
             request_id="big",
@@ -192,7 +201,9 @@ def test_expired_oversized_normal_request_dispatches_alone():
 
 def test_expired_batch_does_not_jump_ahead_of_interactive():
     """deadline 只是止损，不是重新定优先级：过期后台请求不能插到交互前面。"""
-    batcher = AdaptiveBatcher(BatchConfig(min_wait_ms=0, max_wait_ms=100, max_batch_size=8))
+    batcher = AdaptiveBatcher(
+        BatchConfig(min_wait_ms=0, max_wait_ms=100, max_batch_size=8)
+    )
     batcher.submit(
         ModelRequest(
             request_id="b1",
@@ -245,9 +256,11 @@ def test_requeue_puts_request_back_at_head():
 
 def test_young_normal_request_does_not_starve_batch():
     """刚到的高优先级请求不能把已等待的低优先级请求永久挡住。"""
-    batcher = AdaptiveBatcher(BatchConfig(min_wait_ms=50, max_wait_ms=100, max_batch_size=8))
+    batcher = AdaptiveBatcher(
+        BatchConfig(min_wait_ms=50, max_wait_ms=100, max_batch_size=8)
+    )
     batcher.submit(make_request("n1", Priority.NORMAL, enqueue_at=1.0))  # 只等了 1ms
-    batcher.submit(make_request("b1", Priority.BATCH, enqueue_at=0.0))   # 已经等了 1s
+    batcher.submit(make_request("b1", Priority.BATCH, enqueue_at=0.0))  # 已经等了 1s
 
     batch = batcher.next_batch(now=1.001)
 

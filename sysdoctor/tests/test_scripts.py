@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
-import io
 import json
 import subprocess
 import zipfile
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -67,7 +65,9 @@ def test_model_catalog_schema_and_compliance():
     assert "--language-model-only" in (m_9b_awq.get("vllm_flags") or [])
     assert "--language-model-only" in (m_9b_awq.get("hf_flags") or [])
     assert "--language-model-only" in (m_9b_awq.get("ms_flags") or [])
-    assert m_9b_awq["hf_flags"] != m_9b_awq["ms_flags"], "HF/MS 不同量化格式不得混用同一 flag"
+    assert m_9b_awq["hf_flags"] != m_9b_awq["ms_flags"], (
+        "HF/MS 不同量化格式不得混用同一 flag"
+    )
 
     # Round 3: 4 verified 7B/8B multi-family entries + role_tag + gpu_presets + cloud_providers
     assert len(models) == 14
@@ -79,10 +79,16 @@ def test_model_catalog_schema_and_compliance():
         "ministral-3-8b-instruct-awq",
         "baichuan2-7b-chat",
     ):
-        assert mid in by_id and by_id[mid]["compliance"] == "compliant_8b" and by_id[mid].get("verified") is True
+        assert (
+            mid in by_id
+            and by_id[mid]["compliance"] == "compliant_8b"
+            and by_id[mid].get("verified") is True
+        )
     assert by_id["deepseek-r1-distill-qwen-7b-w4a16"]["thinking_mode"] == "always_think"
     assert "--trust-remote-code" in (by_id["baichuan2-7b-chat"].get("vllm_flags") or [])
-    assert "--tokenizer-mode mistral" in (by_id["ministral-3-8b-instruct-awq"].get("vllm_flags") or [])
+    assert "--tokenizer-mode mistral" in (
+        by_id["ministral-3-8b-instruct-awq"].get("vllm_flags") or []
+    )
 
     gpu_ids = [g["id"] for g in (catalog.get("gpu_presets") or [])]
     assert gpu_ids == [
@@ -101,7 +107,14 @@ def test_model_catalog_schema_and_compliance():
         assert gp.get("kv_cache_dtype") in {"auto", "fp8", "q8_0"}
 
     cloud_ids = [c["id"] for c in (catalog.get("cloud_providers") or [])]
-    assert set(cloud_ids) == {"self_hosted_gpu", "baichuan", "dashscope", "siliconflow", "ark", "custom"}
+    assert set(cloud_ids) == {
+        "self_hosted_gpu",
+        "baichuan",
+        "dashscope",
+        "siliconflow",
+        "ark",
+        "custom",
+    }
 
 
 def test_download_model_validation_and_integrity(tmp_path, monkeypatch):
@@ -110,13 +123,32 @@ def test_download_model_validation_and_integrity(tmp_path, monkeypatch):
 
     # 1. repo_id validation
     assert dl._validate_repo_id("Qwen/Qwen3-8B-AWQ") == "Qwen/Qwen3-8B-AWQ"
-    for bad_repo in ("", "Qwen", "a/b/c", "../evil", "Qwen/..", "org/name with space", "org/bad$name"):
+    for bad_repo in (
+        "",
+        "Qwen",
+        "a/b/c",
+        "../evil",
+        "Qwen/..",
+        "org/name with space",
+        "org/bad$name",
+    ):
         with pytest.raises(ValueError):
             dl._validate_repo_id(bad_repo)
 
     # 2. remote path traversal rejection
-    assert dl._validate_remote_relpath("subdir/model.safetensors") == "subdir/model.safetensors"
-    for bad_rel in ("", "../escape", "a/../../b", "/etc/passwd", "C:/Windows/win.ini", "a\\b", "bad\x00name"):
+    assert (
+        dl._validate_remote_relpath("subdir/model.safetensors")
+        == "subdir/model.safetensors"
+    )
+    for bad_rel in (
+        "",
+        "../escape",
+        "a/../../b",
+        "/etc/passwd",
+        "C:/Windows/win.ini",
+        "a\\b",
+        "bad\x00name",
+    ):
         with pytest.raises(ValueError):
             dl._validate_remote_relpath(bad_rel)
 
@@ -126,7 +158,9 @@ def test_download_model_validation_and_integrity(tmp_path, monkeypatch):
     cfg = b'{"model_type": "qwen3"}'
     tok = b'{"version": "1.0"}'
     shard = b"0123456789abcdef"
-    idx = json.dumps({"weight_map": {"layer.0": "model-00001-of-00001.safetensors"}}).encode("utf-8")
+    idx = json.dumps(
+        {"weight_map": {"layer.0": "model-00001-of-00001.safetensors"}}
+    ).encode("utf-8")
     files = {
         "config.json": cfg,
         "tokenizer.json": tok,
@@ -137,7 +171,11 @@ def test_download_model_validation_and_integrity(tmp_path, monkeypatch):
     for name, data in files.items():
         (model_dir / name).write_bytes(data)
         manifest_files.append(
-            {"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            {
+                "path": name,
+                "size": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
         )
     (model_dir / dl.MANIFEST_NAME).write_text(
         json.dumps({"verified": True, "files": manifest_files}),
@@ -220,10 +258,14 @@ def test_download_model_validation_and_integrity(tmp_path, monkeypatch):
     monkeypatch.setattr(
         dl,
         "_list_hf_files",
-        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("upstream unavailable")),
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            RuntimeError("upstream unavailable")
+        ),
     )
     target_orphan = tmp_path / "should_not_exist"
-    out_fail = dl.download_model("qwen3-8b-awq", source="huggingface", target_dir=target_orphan)
+    out_fail = dl.download_model(
+        "qwen3-8b-awq", source="huggingface", target_dir=target_orphan
+    )
     assert out_fail["status"] == "error"
     assert not target_orphan.exists()
 
@@ -235,7 +277,9 @@ def test_download_model_validation_and_integrity(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(dl, "_disk_free_for_target", lambda _p: 1024)
     target_lowdisk = tmp_path / "low_disk_orphan"
-    out_low = dl.download_model("qwen3-8b-awq", source="huggingface", target_dir=target_lowdisk)
+    out_low = dl.download_model(
+        "qwen3-8b-awq", source="huggingface", target_dir=target_lowdisk
+    )
     assert out_low["status"] == "error"
     assert not target_lowdisk.exists()
 
@@ -248,7 +292,10 @@ def test_check_env_cuda_621_overrides_and_services_folded(tmp_path, monkeypatch)
         return "nvidia-smi" if cmd == "nvidia-smi" else None
 
     def fake_run(cmd: list[str], timeout: float = 5.0):
-        if "--query-gpu=name,memory.total,memory.free,driver_version,compute_cap" in cmd:
+        if (
+            "--query-gpu=name,memory.total,memory.free,driver_version,compute_cap"
+            in cmd
+        ):
             return True, "NVIDIA GeForce RTX 4060, 8188, 7000, 621.40, 8.9"
         if cmd == ["nvidia-smi"]:
             return True, (
@@ -266,10 +313,16 @@ def test_check_env_cuda_621_overrides_and_services_folded(tmp_path, monkeypatch)
 
     # Legacy header format still parses cleanly
     def fake_run_legacy(cmd: list[str], timeout: float = 5.0):
-        if "--query-gpu=name,memory.total,memory.free,driver_version,compute_cap" in cmd:
+        if (
+            "--query-gpu=name,memory.total,memory.free,driver_version,compute_cap"
+            in cmd
+        ):
             return True, "Tesla T4, 15360, 14000, 535.129, 7.5"
         if cmd == ["nvidia-smi"]:
-            return True, "| NVIDIA-SMI 535.129   Driver Version: 535.129   CUDA Version: 12.2 |"
+            return (
+                True,
+                "| NVIDIA-SMI 535.129   Driver Version: 535.129   CUDA Version: 12.2 |",
+            )
         return False, "mocked"
 
     monkeypatch.setattr(ce, "_run_cmd", fake_run_legacy)
@@ -282,7 +335,10 @@ def test_check_env_cuda_621_overrides_and_services_folded(tmp_path, monkeypatch)
     monkeypatch.setattr(
         ce,
         "_check_http",
-        lambda url, timeout=1.5: {"online": "8091" in url, "status": 200 if "8091" in url else 0},
+        lambda url, timeout=1.5: {
+            "online": "8091" in url,
+            "status": 200 if "8091" in url else 0,
+        },
     )
     report = ce.collect_report(
         overrides={
@@ -302,10 +358,18 @@ def test_check_env_cuda_621_overrides_and_services_folded(tmp_path, monkeypatch)
     assert checks_by_id["service_llm"]["status"] == "PASS"
     assert checks_by_id["service_aios"]["status"] == "SKIP"
     assert checks_by_id["service_hive"]["status"] == "SKIP"
-    assert report["summary"]["pass"] == sum(1 for c in report["checks"] if c["status"] == "PASS")
-    assert report["summary"]["warn"] == sum(1 for c in report["checks"] if c["status"] == "WARN")
-    assert report["summary"]["fail"] == sum(1 for c in report["checks"] if c["status"] == "FAIL")
-    assert report["summary"]["skip"] == sum(1 for c in report["checks"] if c["status"] == "SKIP")
+    assert report["summary"]["pass"] == sum(
+        1 for c in report["checks"] if c["status"] == "PASS"
+    )
+    assert report["summary"]["warn"] == sum(
+        1 for c in report["checks"] if c["status"] == "WARN"
+    )
+    assert report["summary"]["fail"] == sum(
+        1 for c in report["checks"] if c["status"] == "FAIL"
+    )
+    assert report["summary"]["skip"] == sum(
+        1 for c in report["checks"] if c["status"] == "SKIP"
+    )
     assert report["deploy_recommendation"]["recommended_mode"] == "local"
 
     # Round 3: low-VRAM 8GB laptop + 8B model must recommend local_light_or_cloud
@@ -349,7 +413,11 @@ def test_setup_env_render_aios_config_safe_yaml(tmp_path, monkeypatch):
     assert "admin" not in parsed
     models = parsed["llms"]["models"]
     assert models[0]["name"] == tricky_model
-    assert parsed["llms"]["api_key"] == tricky_key if "api_key" in parsed["llms"] else raw.count("injected_root") == 1
+    assert (
+        parsed["llms"]["api_key"] == tricky_key
+        if "api_key" in parsed["llms"]
+        else raw.count("injected_root") == 1
+    )
     assert parsed["storage"]["root_dir"] == "D:/a/b/c"
 
 
@@ -362,25 +430,40 @@ def test_package_release_exclusions_lf_and_manifest(tmp_path):
     (fake_repo / ".coagent" / "cache").mkdir(parents=True)
     (fake_repo / ".coagent" / "cache" / "blob").write_bytes(b"x")
     (fake_repo / "AIOS" / "aios" / "config").mkdir(parents=True)
-    (fake_repo / "AIOS" / "aios" / "config" / "config.yaml").write_text("api_key: secret\n", encoding="utf-8")
+    (fake_repo / "AIOS" / "aios" / "config" / "config.yaml").write_text(
+        "api_key: secret\n", encoding="utf-8"
+    )
     (fake_repo / ".env").write_text("OPENAI_API_KEY=nope\n", encoding="utf-8")
     (fake_repo / ".env.local").write_text("LLM_API_KEY=nope\n", encoding="utf-8")
     (fake_repo / ".env.example").write_text("LLM_MODEL=qwen3-8b\n", encoding="utf-8")
     (fake_repo / "scripts").mkdir(parents=True)
-    (fake_repo / "scripts" / "demo.sh").write_bytes(b"#!/usr/bin/env bash\r\necho hi\r\n")
+    (fake_repo / "scripts" / "demo.sh").write_bytes(
+        b"#!/usr/bin/env bash\r\necho hi\r\n"
+    )
     (fake_repo / "README.md").write_text("# Demo\n", encoding="utf-8")
     (fake_repo / "sysdoctor").mkdir(parents=True)
-    (fake_repo / "sysdoctor" / "pyproject.toml").write_text('[project]\nname="x"\nversion="2.0.1"\n', encoding="utf-8")
+    (fake_repo / "sysdoctor" / "pyproject.toml").write_text(
+        '[project]\nname="x"\nversion="2.0.1"\n', encoding="utf-8"
+    )
 
     # Secret gate must explicitly reject forbidden entries
-    assert pkg.validate_archive_entries([(".env.local", fake_repo / ".env.local")], scan_content=False)
     assert pkg.validate_archive_entries(
-        [("AIOS/aios/config/config.yaml", fake_repo / "AIOS" / "aios" / "config" / "config.yaml")],
+        [(".env.local", fake_repo / ".env.local")], scan_content=False
+    )
+    assert pkg.validate_archive_entries(
+        [
+            (
+                "AIOS/aios/config/config.yaml",
+                fake_repo / "AIOS" / "aios" / "config" / "config.yaml",
+            )
+        ],
         scan_content=False,
     )
 
     out_dir = tmp_path / "dist"
-    res = pkg.build_release(repo_root=fake_repo, out_dir=out_dir, version="2.0.1", mode="demo")
+    res = pkg.build_release(
+        repo_root=fake_repo, out_dir=out_dir, version="2.0.1", mode="demo"
+    )
     zip_path = Path(res["zip_path"])
     sha_sidecar = Path(res["sha256_path"])
     assert zip_path.is_file() and sha_sidecar.is_file()
@@ -389,7 +472,13 @@ def test_package_release_exclusions_lf_and_manifest(tmp_path):
 
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = set(zf.namelist())
-        for forbidden in (".git/config", ".coagent/cache/blob", ".env", ".env.local", "AIOS/aios/config/config.yaml"):
+        for forbidden in (
+            ".git/config",
+            ".coagent/cache/blob",
+            ".env",
+            ".env.local",
+            "AIOS/aios/config/config.yaml",
+        ):
             assert forbidden not in names, f"压缩包不得包含敏感/排除文件: {forbidden}"
         assert ".env.example" in names
         assert "scripts/demo.sh" in names
@@ -401,10 +490,14 @@ def test_package_release_exclusions_lf_and_manifest(tmp_path):
 
         manifest = json.loads(zf.read("RELEASE_MANIFEST.json").decode("utf-8"))
         assert manifest["version"] == "2.0.1"
-        assert isinstance(manifest["files"], dict) and manifest["files"], "RELEASE_MANIFEST.json 应列出文件校验清单"
+        assert isinstance(manifest["files"], dict) and manifest["files"], (
+            "RELEASE_MANIFEST.json 应列出文件校验清单"
+        )
         for arc_path, meta in manifest["files"].items():
             arc_bytes = zf.read(arc_path)
-            assert hashlib.sha256(arc_bytes).hexdigest() == meta["sha256"], f"清单哈希不匹配: {arc_path}"
+            assert hashlib.sha256(arc_bytes).hexdigest() == meta["sha256"], (
+                f"清单哈希不匹配: {arc_path}"
+            )
 
 
 def test_all_tracked_shell_scripts_use_lf():

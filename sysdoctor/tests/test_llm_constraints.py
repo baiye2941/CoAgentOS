@@ -7,8 +7,8 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sysdoctor_core import llm                          # noqa: E402
-from sysdoctor_core.schemas import Finding, Findings    # noqa: E402
+from sysdoctor_core import llm
+from sysdoctor_core.schemas import Finding, Findings
 
 
 def test_model_schema_forbids_extra_fields():
@@ -44,10 +44,12 @@ def test_chat_json_injects_schema_template_without_strict_guidance(monkeypatch):
 
 def test_chat_json_retries_when_semantic_check_rejects_output(monkeypatch):
     """数组长度等跨输入约束也进入同一轮重试，不再由外层叠加第二轮调用。"""
-    outputs = iter([
-        '{"status":"ok","findings":[{"title":"a","severity":"high","evidence":["disk:/"]}]}',
-        '{"status":"ok","findings":[]}',
-    ])
+    outputs = iter(
+        [
+            '{"status":"ok","findings":[{"title":"a","severity":"high","evidence":["disk:/"]}]}',
+            '{"status":"ok","findings":[]}',
+        ]
+    )
     calls = []
 
     def fake_post(agent, query, timeout):
@@ -59,7 +61,9 @@ def test_chat_json_retries_when_semantic_check_rejects_output(monkeypatch):
     def no_findings(parsed):
         return "findings 必须为空" if parsed.findings else None
 
-    out = llm.chat_json("tester", "system", "user", Findings, retries=1, check=no_findings)
+    out = llm.chat_json(
+        "tester", "system", "user", Findings, retries=1, check=no_findings
+    )
 
     assert out.findings == []
     assert len(calls) == 2
@@ -79,4 +83,7 @@ def test_chat_json_can_enable_strict_schema_explicitly(monkeypatch):
 
     assert seen["response_format"]["type"] == "json_schema"
     assert seen["response_format"]["json_schema"]["strict"] is True
-    assert seen["response_format"]["json_schema"]["schema"]["additionalProperties"] is False
+    assert (
+        seen["response_format"]["json_schema"]["schema"]["additionalProperties"]
+        is False
+    )

@@ -5,7 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from agents.reporter.entry import ReporterAgent  # noqa: E402
+from agents.reporter.entry import ReporterAgent
 
 
 def test_summary_includes_every_root_cause_in_order():
@@ -18,7 +18,10 @@ def test_summary_includes_every_root_cause_in_order():
         ]
     }
 
-    assert ReporterAgent.summary(diagnosis) == "demo-svc复合异常导致服务变慢/502；/data磁盘压力导致服务变慢/502"
+    assert (
+        ReporterAgent.summary(diagnosis)
+        == "demo-svc复合异常导致服务变慢/502；/data磁盘压力导致服务变慢/502"
+    )
 
 
 def test_healthy_empty_diagnosis_is_rendered_as_health_not_missing_evidence():
@@ -41,19 +44,32 @@ def test_render_marks_truncated_anomalies():
             "omitted_anomalies": ["log:t9", "log:t10"],
         }
     }
-    markdown = ReporterAgent("reporter").render("巡检", analyses, {"root_causes": [], "actions": []}, {})
+    markdown = ReporterAgent("reporter").render(
+        "巡检", analyses, {"root_causes": [], "actions": []}, {}
+    )
 
     assert "另有 2 条低优先级异常未进入本轮定级" in markdown
     assert "log:t9" in markdown
-
 
 
 def test_render_lists_single_domain_observations_transparently():
     """次要观察必须可见，但不能伪装成主要根因。"""
     reporter = ReporterAgent("reporter")
     diagnosis = {
-        "root_causes": [{"id": "rc1", "summary": "主根因", "findings": ["t_resource#0"], "confidence": 0.85}],
-        "observations": [{"summary": "VLLM::EngineCor 资源耗尽导致服务变慢/502", "findings": ["t_resource#1"]}],
+        "root_causes": [
+            {
+                "id": "rc1",
+                "summary": "主根因",
+                "findings": ["t_resource#0"],
+                "confidence": 0.85,
+            }
+        ],
+        "observations": [
+            {
+                "summary": "VLLM::EngineCor 资源耗尽导致服务变慢/502",
+                "findings": ["t_resource#1"],
+            }
+        ],
         "actions": [],
     }
     analyses = {
@@ -63,7 +79,9 @@ def test_render_lists_single_domain_observations_transparently():
         "t_log": {"status": "ok", "findings": []},
     }
 
-    report = reporter.render("服务 502", analyses, diagnosis, {"verdict": "approve", "issues": []})
+    report = reporter.render(
+        "服务 502", analyses, diagnosis, {"verdict": "approve", "issues": []}
+    )
 
     assert "## 其他观察" in report
     assert "只有单域证据，未升级为主要根因" in report

@@ -13,11 +13,12 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
+from tools.sysprobe import client as probe_client
+
 from sysdoctor_core import llm
 from sysdoctor_core.bus import Bus
 from sysdoctor_core.llm import reset_telemetry_hook, set_telemetry_hook
 from sysdoctor_core.trace_eval import analyze_trace, load_trace
-from tools.sysprobe import client as probe_client
 
 # 兼容 AIOS run-agent 直接按文件路径加载本模块时的 sys.path 缺失
 _SYSDOCTOR_ROOT = Path(__file__).resolve().parents[1]
@@ -38,7 +39,9 @@ ROLES = {
 
 def _atomic_write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
@@ -100,7 +103,9 @@ def run_sysdoctor(
             else:
                 agents_dir = _SYSDOCTOR_ROOT / "agents"
                 for role, (module_name, class_name) in ROLES.items():
-                    cfg = json.loads((agents_dir / role / "config.json").read_text(encoding="utf-8"))
+                    cfg = json.loads(
+                        (agents_dir / role / "config.json").read_text(encoding="utf-8")
+                    )
                     cls = getattr(importlib.import_module(module_name), class_name)
                     agents[role] = cls(role, bus, timeout=timeout)
                     registry[role] = cfg.get("capabilities", [])
@@ -109,7 +114,12 @@ def run_sysdoctor(
                     agent.registry = registry
                     agent.start()
 
-                bus.log("run_start", mode="sysdoctor", max_parallel=max_parallel, question=question)
+                bus.log(
+                    "run_start",
+                    mode="sysdoctor",
+                    max_parallel=max_parallel,
+                    question=question,
+                )
                 job_body = {
                     "task_id": "job",
                     "question": question,
@@ -120,7 +130,10 @@ def run_sysdoctor(
                     job_body["use_llm_plan"] = bool(use_llm_plan)
 
                 bus.ask("user", "planner", "job", job_body, timeout=timeout)
-                result = bus.get_result("job") or {"status": "failed", "need": "planner 没有写入 job 结果"}
+                result = bus.get_result("job") or {
+                    "status": "failed",
+                    "need": "planner 没有写入 job 结果",
+                }
         except Exception as exc:
             error = str(exc)[:500]
             result = {"status": "failed", "need": error}

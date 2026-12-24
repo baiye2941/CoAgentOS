@@ -16,11 +16,17 @@ import requests
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sysdoctor_core import llm  # noqa: E402
-from sysdoctor_core.base import BaseAgent  # noqa: E402
-from sysdoctor_core.bus import Bus, Msg  # noqa: E402
-from sysdoctor_core.studio import diff_engine, server as studio, sessions as session_mod  # noqa: E402
-from sysdoctor_core.trace_eval import analyze_efficiency, critical_path_ms, task_intervals  # noqa: E402
+from sysdoctor_core import llm
+from sysdoctor_core.base import BaseAgent
+from sysdoctor_core.bus import Bus, Msg
+from sysdoctor_core.studio import diff_engine
+from sysdoctor_core.studio import server as studio
+from sysdoctor_core.studio import sessions as session_mod
+from sysdoctor_core.trace_eval import (
+    analyze_efficiency,
+    critical_path_ms,
+    task_intervals,
+)
 
 
 def _has_testclient() -> bool:
@@ -73,7 +79,9 @@ def _studio_client():
     import uvicorn
 
     port = _free_port()
-    config = uvicorn.Config(studio.app, host="127.0.0.1", port=port, log_level="warning")
+    config = uvicorn.Config(
+        studio.app, host="127.0.0.1", port=port, log_level="warning"
+    )
     srv = uvicorn.Server(config)
     thread = threading.Thread(target=srv.run, daemon=True)
     thread.start()
@@ -98,7 +106,9 @@ def _req(handle, method: str, path: str, **kwargs):
     if kind == "testclient":
         return client.request(method, path, **kwargs)
     base, sess = client
-    return sess.request(method, f"{base}{path}", timeout=kwargs.pop("timeout", 20.0), **kwargs)
+    return sess.request(
+        method, f"{base}{path}", timeout=kwargs.pop("timeout", 20.0), **kwargs
+    )
 
 
 def _stream_post(handle, path: str, json_body: dict, headers: dict | None = None):
@@ -108,7 +118,9 @@ def _stream_post(handle, path: str, json_body: dict, headers: dict | None = None
             assert resp.status_code == 200
             return _parse_sse_lines(resp.iter_lines())
     base, sess = client
-    with sess.post(f"{base}{path}", json=json_body, headers=headers, stream=True, timeout=30.0) as resp:
+    with sess.post(
+        f"{base}{path}", json=json_body, headers=headers, stream=True, timeout=30.0
+    ) as resp:
         assert resp.status_code == 200
         return _parse_sse_lines(resp.iter_lines(decode_unicode=True))
 
@@ -148,7 +160,14 @@ def isolated_studio(tmp_path, monkeypatch):
     studio.STATE.last_run = None
     try:
         with _studio_client() as handle:
-            yield handle, {"coagent_dir": coagent_dir, "models_dir": models_dir, "sandbox_dir": sandbox_dir}
+            yield (
+                handle,
+                {
+                    "coagent_dir": coagent_dir,
+                    "models_dir": models_dir,
+                    "sandbox_dir": sandbox_dir,
+                },
+            )
     finally:
         with studio.STATE.lock:
             studio.STATE.config.clear()
@@ -171,7 +190,12 @@ def test_critical_path_and_analyze_efficiency():
         {"ts": 1.5, "ev": "task_end", "task": "t_network", "state": "done"},
         {"ts": 1.5, "ev": "task_start", "task": "t_log", "deps": []},
         {"ts": 2.0, "ev": "task_end", "task": "t_log", "state": "done"},
-        {"ts": 2.0, "ev": "task_start", "task": "t_diag", "deps": ["t_resource", "t_disk", "t_network", "t_log"]},
+        {
+            "ts": 2.0,
+            "ev": "task_start",
+            "task": "t_diag",
+            "deps": ["t_resource", "t_disk", "t_network", "t_log"],
+        },
         {"ts": 2.2, "ev": "task_end", "task": "t_diag", "state": "done"},
         {"ts": 2.2, "ev": "run_end"},
     ]
@@ -185,7 +209,12 @@ def test_critical_path_and_analyze_efficiency():
         {"ts": 0.5, "ev": "task_end", "task": "t_disk", "state": "done"},
         {"ts": 0.5, "ev": "task_end", "task": "t_network", "state": "done"},
         {"ts": 0.5, "ev": "task_end", "task": "t_log", "state": "done"},
-        {"ts": 0.5, "ev": "task_start", "task": "t_diag", "deps": ["t_resource", "t_disk", "t_network", "t_log"]},
+        {
+            "ts": 0.5,
+            "ev": "task_start",
+            "task": "t_diag",
+            "deps": ["t_resource", "t_disk", "t_network", "t_log"],
+        },
         {"ts": 0.7, "ev": "task_end", "task": "t_diag", "state": "done"},
         {"ts": 0.7, "ev": "run_end"},
     ]
@@ -206,7 +235,9 @@ def test_llm_telemetry_hook_propagates_to_agent_thread(tmp_path, monkeypatch):
 
     class _ChatAgent(BaseAgent):
         def handle(self, msg: Msg) -> dict:
-            think, text = llm.chat_messages(self.name, [{"role": "user", "content": "hi"}])
+            think, text = llm.chat_messages(
+                self.name, [{"role": "user", "content": "hi"}]
+            )
             return {"status": "ok", "think": think, "text": text}
 
     bus = Bus(str(tmp_path / "trace.jsonl"))
@@ -246,7 +277,11 @@ def test_diff_engine_secret_blocking_and_benign_allows(tmp_path):
             diff_engine.safe_resolve(tmp_path, bad)
 
     # Benign names must NOT be blocked by overly broad *token*/*key* patterns
-    for good in ("src/tokenizer.py", "app/monkey.py", "etc/systemd/system/demo.service.d/10-limits.conf"):
+    for good in (
+        "src/tokenizer.py",
+        "app/monkey.py",
+        "etc/systemd/system/demo.service.d/10-limits.conf",
+    ):
         resolved = diff_engine.safe_resolve(tmp_path, good)
         assert resolved.is_relative_to(tmp_path.resolve())
 
@@ -276,7 +311,9 @@ def test_health_overview_models_and_vllm_source(isolated_studio, monkeypatch):
     monkeypatch.setattr(
         studio,
         "probe_openai_endpoint",
-        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("/api/models 不得执行 HTTP 探测")),
+        lambda *a, **kw: (_ for _ in ()).throw(
+            AssertionError("/api/models 不得执行 HTTP 探测")
+        ),
     )
     t0 = time.perf_counter()
     r_models = _req(handle, "GET", "/api/models")
@@ -290,58 +327,107 @@ def test_health_overview_models_and_vllm_source(isolated_studio, monkeypatch):
     assert any(lm["name"] == "Qwen--Qwen3-8B-AWQ" for lm in mdata["local_models"])
 
     # Per-source vLLM command resolution
-    r_ms = _req(handle, "GET", "/api/vllm-command?model_id=qwen3.5-9b-awq&gpu=t4&source=modelscope")
+    r_ms = _req(
+        handle,
+        "GET",
+        "/api/vllm-command?model_id=qwen3.5-9b-awq&gpu=t4&source=modelscope",
+    )
     assert r_ms.status_code == 200
     assert "--quantization awq" in r_ms.json()["command"]
-    r_hf = _req(handle, "GET", "/api/vllm-command?model_id=qwen3.5-9b-awq&gpu=t4&source=huggingface")
+    r_hf = _req(
+        handle,
+        "GET",
+        "/api/vllm-command?model_id=qwen3.5-9b-awq&gpu=t4&source=huggingface",
+    )
     assert r_hf.status_code == 200
     assert "--quantization compressed-tensors" in r_hf.json()["command"]
-    r_empty_ms = _req(handle, "GET", "/api/vllm-command?model_id=qwen3.5-2b-awq&gpu=t4&source=modelscope")
+    r_empty_ms = _req(
+        handle,
+        "GET",
+        "/api/vllm-command?model_id=qwen3.5-2b-awq&gpu=t4&source=modelscope",
+    )
     assert r_empty_ms.status_code == 200
     assert r_empty_ms.json()["actual_source"] == "huggingface"
     assert r_empty_ms.json()["source_warning"]
 
     # Round 3/5: gpu_presets (9 tiers incl. 3050 Ti / 3050), cloud_providers, vram_warning, rtx4090, and /api/env
     assert len(mdata.get("gpu_presets") or []) == 9
-    assert {"rtx3050ti_4g", "rtx3050_8g"}.issubset({g["id"] for g in (mdata.get("gpu_presets") or [])})
+    assert {"rtx3050ti_4g", "rtx3050_8g"}.issubset(
+        {g["id"] for g in (mdata.get("gpu_presets") or [])}
+    )
     assert any(c["id"] == "baichuan" for c in (mdata.get("cloud_providers") or []))
 
-    r_4060_8b = _req(handle, "GET", "/api/vllm-command?model_id=qwen3-8b-awq&gpu=rtx4060&source=modelscope")
+    r_4060_8b = _req(
+        handle,
+        "GET",
+        "/api/vllm-command?model_id=qwen3-8b-awq&gpu=rtx4060&source=modelscope",
+    )
     assert r_4060_8b.status_code == 200
     d_4060_8b = r_4060_8b.json()
     assert d_4060_8b["vram_warning"] and "--max-model-len 4096" in d_4060_8b["command"]
 
-    r_4060_4b = _req(handle, "GET", "/api/vllm-command?model_id=qwen3-4b-awq&gpu=rtx4060&source=modelscope")
+    r_4060_4b = _req(
+        handle,
+        "GET",
+        "/api/vllm-command?model_id=qwen3-4b-awq&gpu=rtx4060&source=modelscope",
+    )
     assert r_4060_4b.status_code == 200 and not r_4060_4b.json()["vram_warning"]
 
-    r_4090 = _req(handle, "GET", "/api/vllm-command?model_id=qwen3-8b-awq&gpu=rtx4090&source=modelscope")
+    r_4090 = _req(
+        handle,
+        "GET",
+        "/api/vllm-command?model_id=qwen3-8b-awq&gpu=rtx4090&source=modelscope",
+    )
     assert r_4090.status_code == 200
     assert "--max-model-len 16384" in r_4090.json()["command"]
     assert not r_4090.json()["vram_warning"]
 
     r_env = _req(handle, "GET", "/api/env")
     assert r_env.status_code == 200
-    assert r_env.json().get("deploy_recommendation", {}).get("recommended_mode") in ("local", "local_light_or_cloud")
+    assert r_env.json().get("deploy_recommendation", {}).get("recommended_mode") in (
+        "local",
+        "local_light_or_cloud",
+    )
 
 
-def test_sessions_crud_multiturn_sse_cancel_and_honest_mode(isolated_studio, monkeypatch):
+def test_sessions_crud_multiturn_sse_cancel_and_honest_mode(
+    isolated_studio, monkeypatch
+):
     handle, _ = isolated_studio
 
     # CRUD
-    r_create = _req(handle, "POST", "/api/sessions", json={"title": "初始会话", "scenario": "composed", "mode": "replay_mock"})
+    r_create = _req(
+        handle,
+        "POST",
+        "/api/sessions",
+        json={"title": "初始会话", "scenario": "composed", "mode": "replay_mock"},
+    )
     assert r_create.status_code == 200
     sid = r_create.json()["id"]
 
-    assert _req(handle, "PATCH", f"/api/sessions/{sid}", json={"title": "   "}).status_code == 400
-    r_patch = _req(handle, "PATCH", f"/api/sessions/{sid}", json={"title": "重命名会话"})
+    assert (
+        _req(handle, "PATCH", f"/api/sessions/{sid}", json={"title": "   "}).status_code
+        == 400
+    )
+    r_patch = _req(
+        handle, "PATCH", f"/api/sessions/{sid}", json={"title": "重命名会话"}
+    )
     assert r_patch.status_code == 200 and r_patch.json()["title"] == "重命名会话"
-    assert any(s["id"] == sid for s in _req(handle, "GET", "/api/sessions").json()["items"])
+    assert any(
+        s["id"] == sid for s in _req(handle, "GET", "/api/sessions").json()["items"]
+    )
 
     # Turn 1: diagnose via real SSE streaming
     frames = _stream_post(
         handle,
         f"/api/sessions/{sid}/chat",
-        {"text": "服务很慢 502", "scenario": "composed", "mode": "replay_mock", "max_parallel": 4, "sim_delay_ms": 15},
+        {
+            "text": "服务很慢 502",
+            "scenario": "composed",
+            "mode": "replay_mock",
+            "max_parallel": 4,
+            "sim_delay_ms": 15,
+        },
     )
     types = [f["type"] for f in frames]
     assert "step_update" in types
@@ -353,7 +439,10 @@ def test_sessions_crud_multiturn_sse_cancel_and_honest_mode(isolated_studio, mon
     assert end_frame["payload"]["ok"] is True
 
     # Turn 2: follow-up turn produces thinking_delta + content_delta + turn_done
-    assert session_mod.classify_user_intent("为什么 diff 里有 sysctl？", True) == "followup"
+    assert (
+        session_mod.classify_user_intent("为什么 diff 里有 sysctl？", True)
+        == "followup"
+    )
     frames2 = _stream_post(
         handle,
         f"/api/sessions/{sid}/chat",
@@ -365,7 +454,9 @@ def test_sessions_crud_multiturn_sse_cancel_and_honest_mode(isolated_studio, mon
     assert "turn_done" in types2
 
     # Honest mode: live_aios with missing sysprobe binary MUST flag simulated=True & probe_warning
-    monkeypatch.setattr(studio.probe_client, "BIN", str(Path("/nonexistent/sysprobe-missing")))
+    monkeypatch.setattr(
+        studio.probe_client, "BIN", str(Path("/nonexistent/sysprobe-missing"))
+    )
     monkeypatch.setattr(
         studio,
         "run_sysdoctor",
@@ -380,11 +471,20 @@ def test_sessions_crud_multiturn_sse_cancel_and_honest_mode(isolated_studio, mon
     )
     # Create an empty trace file expected by load_trace
     real_load_trace = studio.load_trace
-    monkeypatch.setattr(studio, "load_trace", lambda p: [] if not Path(p).exists() else real_load_trace(p))
+    monkeypatch.setattr(
+        studio,
+        "load_trace",
+        lambda p: [] if not Path(p).exists() else real_load_trace(p),
+    )
     frames_live = _stream_post(
         handle,
         f"/api/sessions/{sid}/chat",
-        {"text": "重新诊断", "scenario": "composed", "mode": "live_aios", "max_parallel": 2},
+        {
+            "text": "重新诊断",
+            "scenario": "composed",
+            "mode": "live_aios",
+            "max_parallel": 2,
+        },
     )
     a_frame = next(f for f in frames_live if f["type"] == "assistant_msg")
     assert a_frame["simulated"] is True
@@ -393,7 +493,9 @@ def test_sessions_crud_multiturn_sse_cancel_and_honest_mode(isolated_studio, mon
 
     # Cancel endpoint (active cancel event triggers cancelled turn)
     r_idle_cancel = _req(handle, "POST", f"/api/sessions/{sid}/cancel")
-    assert r_idle_cancel.status_code == 200 and r_idle_cancel.json()["cancelled"] is False
+    assert (
+        r_idle_cancel.status_code == 200 and r_idle_cancel.json()["cancelled"] is False
+    )
 
     entered = threading.Event()
 
@@ -428,7 +530,12 @@ def test_sessions_crud_multiturn_sse_cancel_and_honest_mode(isolated_studio, mon
     frames_cancel = _stream_post(
         handle,
         f"/api/sessions/{sid}/chat",
-        {"text": "重新诊断", "scenario": "composed", "mode": "replay_mock", "max_parallel": 2},
+        {
+            "text": "重新诊断",
+            "scenario": "composed",
+            "mode": "replay_mock",
+            "max_parallel": 2,
+        },
     )
     t.join(timeout=3.0)
     assert cancel_result.get("cancelled") is True
@@ -468,9 +575,21 @@ def test_sandbox_apply_verify_and_rollback(isolated_studio):
     )
     studio.STORE.update_session(sid, latest_diffs=[good_diff, new_diff])
 
-    r_ap1 = _req(handle, "POST", f"/api/sessions/{sid}/apply-patch", json={"path": "app/valid.py"})
-    assert r_ap1.status_code == 200 and existing.read_text(encoding="utf-8") == "x = 2\n"
-    r_ap2 = _req(handle, "POST", f"/api/sessions/{sid}/apply-patch", json={"path": "etc/check.json"})
+    r_ap1 = _req(
+        handle,
+        "POST",
+        f"/api/sessions/{sid}/apply-patch",
+        json={"path": "app/valid.py"},
+    )
+    assert (
+        r_ap1.status_code == 200 and existing.read_text(encoding="utf-8") == "x = 2\n"
+    )
+    r_ap2 = _req(
+        handle,
+        "POST",
+        f"/api/sessions/{sid}/apply-patch",
+        json={"path": "etc/check.json"},
+    )
     assert r_ap2.status_code == 200
     created_json = dirs["sandbox_dir"] / "etc" / "check.json"
     assert created_json.is_file()
@@ -523,25 +642,53 @@ def test_security_probe_traversal_crlf_and_bearer_auth(isolated_studio, monkeypa
         handle,
         "POST",
         "/api/probe",
-        json={"base_url": "https://attacker.invalid/v1", "kernel_url": "http://127.0.0.1:9999", "model": "other-model"},
+        json={
+            "base_url": "https://attacker.invalid/v1",
+            "kernel_url": "http://127.0.0.1:9999",
+            "model": "other-model",
+        },
     )
     assert r_evil.status_code == 200
-    assert captured_keys[-1] == "", "严禁把已保存 API Key 泄露给不同 origin 的 probe URL"
-    assert llm.KERNEL == orig_kernel and llm.MODEL_NAME == orig_model, "probe 不得污染全局 llm.KERNEL/MODEL_NAME"
+    assert captured_keys[-1] == "", (
+        "严禁把已保存 API Key 泄露给不同 origin 的 probe URL"
+    )
+    assert llm.KERNEL == orig_kernel and llm.MODEL_NAME == orig_model, (
+        "probe 不得污染全局 llm.KERNEL/MODEL_NAME"
+    )
 
     r_same = _req(
         handle,
         "POST",
         "/api/probe",
-        json={"base_url": "https://trusted.example.com/v1", "kernel_url": "http://127.0.0.1:9999", "model": "other-model"},
+        json={
+            "base_url": "https://trusted.example.com/v1",
+            "kernel_url": "http://127.0.0.1:9999",
+            "model": "other-model",
+        },
     )
     assert r_same.status_code == 200
     assert captured_keys[-1] == "sk-super-secret-value"
 
     # 2. /api/models/download rejects target_dir outside MODELS_DIR
     outside = str(dirs["coagent_dir"].parent / "outside_dir")
-    assert _req(handle, "POST", "/api/models/download", json={"model": "qwen3-8b-awq", "target_dir": outside}).status_code == 400
-    assert _req(handle, "POST", "/api/models/download", json={"model": "qwen3-8b-awq", "target_dir": "../escape"}).status_code == 400
+    assert (
+        _req(
+            handle,
+            "POST",
+            "/api/models/download",
+            json={"model": "qwen3-8b-awq", "target_dir": outside},
+        ).status_code
+        == 400
+    )
+    assert (
+        _req(
+            handle,
+            "POST",
+            "/api/models/download",
+            json={"model": "qwen3-8b-awq", "target_dir": "../escape"},
+        ).status_code
+        == 400
+    )
 
     # 3. /api/runs/{run_id} rejects traversal
     for bad_id in ("..%2Fsecret", "bad..id", "a%2Fb"):
@@ -553,15 +700,44 @@ def test_security_probe_traversal_crlf_and_bearer_auth(isolated_studio, monkeypa
     assert exc_info.value.status_code == 400
 
     # 4. /api/config rejects CR/LF injection
-    assert _req(handle, "POST", "/api/config", json={"llm_model": "qwen3-8b\r\nEVIL=1", "save_env_local": True}).status_code == 400
-    assert _req(handle, "POST", "/api/config", json={"llm_api_key": "abc\nINJECT=2", "save_env_local": True}).status_code == 400
+    assert (
+        _req(
+            handle,
+            "POST",
+            "/api/config",
+            json={"llm_model": "qwen3-8b\r\nEVIL=1", "save_env_local": True},
+        ).status_code
+        == 400
+    )
+    assert (
+        _req(
+            handle,
+            "POST",
+            "/api/config",
+            json={"llm_api_key": "abc\nINJECT=2", "save_env_local": True},
+        ).status_code
+        == 400
+    )
 
     # 5. Optional COAGENT_TOKEN Bearer auth enforced on /api/* except /api/health
     monkeypatch.setenv("COAGENT_TOKEN", "tok-verify-123")
     assert _req(handle, "GET", "/api/health").status_code == 200
     assert _req(handle, "GET", "/api/overview").status_code == 401
-    assert _req(handle, "GET", "/api/overview", headers={"Authorization": "Bearer wrong"}).status_code == 401
-    assert _req(handle, "GET", "/api/overview", headers={"Authorization": "Bearer tok-verify-123"}).status_code == 200
+    assert (
+        _req(
+            handle, "GET", "/api/overview", headers={"Authorization": "Bearer wrong"}
+        ).status_code
+        == 401
+    )
+    assert (
+        _req(
+            handle,
+            "GET",
+            "/api/overview",
+            headers={"Authorization": "Bearer tok-verify-123"},
+        ).status_code
+        == 200
+    )
 
 
 def test_download_sse_status_and_error_clears_409(isolated_studio, monkeypatch):
@@ -569,13 +745,26 @@ def test_download_sse_status_and_error_clears_409(isolated_studio, monkeypatch):
 
     def fake_download_boom(model_or_repo, *, callback=None, **kwargs):
         if callback:
-            callback({"ev": "progress", "pct": 25.0, "file": "model.safetensors", "downloaded_mb": 10.0, "total_mb": 40.0})
+            callback(
+                {
+                    "ev": "progress",
+                    "pct": 25.0,
+                    "file": "model.safetensors",
+                    "downloaded_mb": 10.0,
+                    "total_mb": 40.0,
+                }
+            )
         raise RuntimeError("boom disk full")
 
     monkeypatch.setattr(studio._dl_mod, "download_model", fake_download_boom)
     sub = studio.HUB.subscribe()
     try:
-        r_dl = _req(handle, "POST", "/api/models/download", json={"model": "qwen3-8b-awq", "source": "modelscope"})
+        r_dl = _req(
+            handle,
+            "POST",
+            "/api/models/download",
+            json={"model": "qwen3-8b-awq", "source": "modelscope"},
+        )
         assert r_dl.status_code == 200
         job_id = r_dl.json()["job_id"]
 
@@ -588,13 +777,23 @@ def test_download_sse_status_and_error_clears_409(isolated_studio, monkeypatch):
                 continue
             if ev.get("channel") == "download":
                 seen_events.append(ev["data"])
-                if ev["data"].get("ev") == "state" and ev["data"].get("status") == "error":
+                if (
+                    ev["data"].get("ev") == "state"
+                    and ev["data"].get("status") == "error"
+                ):
                     break
     finally:
         studio.HUB.unsubscribe(sub)
 
-    assert any(e.get("ev") == "progress" and e.get("status") == "downloading" and e.get("job_id") == job_id for e in seen_events)
-    assert any(e.get("ev") == "state" and e.get("status") == "error" for e in seen_events)
+    assert any(
+        e.get("ev") == "progress"
+        and e.get("status") == "downloading"
+        and e.get("job_id") == job_id
+        for e in seen_events
+    )
+    assert any(
+        e.get("ev") == "state" and e.get("status") == "error" for e in seen_events
+    )
     assert studio.STATE.download_state["status"] == "error"
 
     # Must NOT remain stuck at HTTP 409 after uncaught exception
@@ -603,23 +802,39 @@ def test_download_sse_status_and_error_clears_409(isolated_studio, monkeypatch):
         "download_model",
         lambda *args, **kwargs: {"status": "dry_run", "file_count": 1, "total_gb": 0.1},
     )
-    r_retry = _req(handle, "POST", "/api/models/download", json={"model": "qwen3-8b-awq", "source": "modelscope", "dry_run": True})
+    r_retry = _req(
+        handle,
+        "POST",
+        "/api/models/download",
+        json={"model": "qwen3-8b-awq", "source": "modelscope", "dry_run": True},
+    )
     assert r_retry.status_code == 200
     deadline = time.time() + 3.0
-    while studio.STATE.download_state["status"] == "downloading" and time.time() < deadline:
+    while (
+        studio.STATE.download_state["status"] == "downloading"
+        and time.time() < deadline
+    ):
         time.sleep(0.05)
     assert studio.STATE.download_state["status"] == "dry_run"
 
 
 def test_trace2perfetto_events_and_cli(tmp_path):
     """Validate Perfetto/Chrome Trace Event conversion (metadata, X slices, flows, instants, CLI)."""
-    from sysdoctor_core.trace2perfetto import main as p_main, trace_events_to_perfetto
+    from sysdoctor_core.trace2perfetto import main as p_main
+    from sysdoctor_core.trace2perfetto import trace_events_to_perfetto
 
     events = [
         {"ts": 100.0, "ev": "run_start"},
         {"ts": 100.01, "ev": "assign", "task": "t_disk", "agent": "storage_analyst"},
         {"ts": 100.02, "ev": "task_start", "task": "t_disk", "deps": []},
-        {"ts": 100.03, "ev": "msg", "id": 1, "frm": "planner", "to": "storage_analyst", "kind": "task"},
+        {
+            "ts": 100.03,
+            "ev": "msg",
+            "id": 1,
+            "frm": "planner",
+            "to": "storage_analyst",
+            "kind": "task",
+        },
         {
             "ts": 100.04,
             "ev": "llm_call_start",
@@ -627,7 +842,13 @@ def test_trace2perfetto_events_and_cli(tmp_path):
             "schema": "SeverityReport",
             "prefix_hash": "abc123",
         },
-        {"ts": 100.05, "ev": "context_packed", "name": "storage_analyst", "raw_chars": 1000, "packed_chars": 400},
+        {
+            "ts": 100.05,
+            "ev": "context_packed",
+            "name": "storage_analyst",
+            "raw_chars": 1000,
+            "packed_chars": 400,
+        },
         {
             "ts": 100.14,
             "ev": "llm_call_end",
@@ -640,18 +861,34 @@ def test_trace2perfetto_events_and_cli(tmp_path):
             "kv_cache_hit_ratio": 0.6,
         },
         {"ts": 100.15, "ev": "guard_check", "cmd": "df -h /var", "level": "safe"},
-        {"ts": 100.16, "ev": "msg", "id": 2, "frm": "storage_analyst", "to": "planner", "kind": "task_reply", "reply_to": 1},
+        {
+            "ts": 100.16,
+            "ev": "msg",
+            "id": 2,
+            "frm": "storage_analyst",
+            "to": "planner",
+            "kind": "task_reply",
+            "reply_to": 1,
+        },
         {"ts": 100.18, "ev": "task_end", "task": "t_disk", "state": "done"},
         {"ts": 100.20, "ev": "run_end"},
     ]
     doc = trace_events_to_perfetto(events, title="TestRun")
     assert doc["displayTimeUnit"] == "ms"
     te = doc["traceEvents"]
-    assert any(e["ph"] == "M" and e["name"] == "thread_name" and e["args"]["name"] == "storage_analyst" for e in te)
+    assert any(
+        e["ph"] == "M"
+        and e["name"] == "thread_name"
+        and e["args"]["name"] == "storage_analyst"
+        for e in te
+    )
     dag_slice = next(e for e in te if e["ph"] == "X" and e["name"] == "t_disk")
     assert dag_slice["ts"] == 20_000 and dag_slice["dur"] == 160_000
     llm_slice = next(e for e in te if e["ph"] == "X" and e["cat"] == "llm")
-    assert llm_slice["args"]["prefix_hash"] == "abc123" and llm_slice["args"]["cached_tokens"] == 120
+    assert (
+        llm_slice["args"]["prefix_hash"] == "abc123"
+        and llm_slice["args"]["cached_tokens"] == 120
+    )
     assert any(e["ph"] == "s" and e["id"] == 1 for e in te)
     assert any(e["ph"] == "f" and e["id"] == 1 for e in te)
     assert any(e["ph"] == "i" and e["name"] == "context_packed" for e in te)
@@ -659,7 +896,9 @@ def test_trace2perfetto_events_and_cli(tmp_path):
 
     in_path = tmp_path / "trace.jsonl"
     out_path = tmp_path / "out.json"
-    in_path.write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+    in_path.write_text(
+        "\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8"
+    )
     assert p_main([str(in_path), "-o", str(out_path), "--title", "CLI"]) == 0
     cli_doc = json.loads(out_path.read_text(encoding="utf-8"))
     assert cli_doc["metadata"]["title"] == "CLI"
@@ -669,14 +908,26 @@ def test_compact_trajectory_with_stats_and_prompt_stability():
     """Verify anchor pinning, cross-turn dedup, stats math, and sorted-key prompt prefix stability."""
     msgs = [
         {"role": "user", "content": "排查 proc:9005 与 disk:/var/log"},
-        {"role": "assistant", "content": "根因 rc1 关联 proc:9005、disk:/var/log 与 log:t1\n```text\n" + ("x" * 600) + "\n```"},
+        {
+            "role": "assistant",
+            "content": "根因 rc1 关联 proc:9005、disk:/var/log 与 log:t1\n```text\n"
+            + ("x" * 600)
+            + "\n```",
+        },
         {"role": "user", "content": "那 port:18080 呢？"},
-        {"role": "assistant", "content": "port:18080 处于 CLOSE_WAIT，且复核 proc:9005。"},
+        {
+            "role": "assistant",
+            "content": "port:18080 处于 CLOSE_WAIT，且复核 proc:9005。",
+        },
         {"role": "user", "content": "总结一下"},
         {"role": "assistant", "content": "最终结论 rc1 涉及 proc:9005。"},
     ]
-    compacted, stats = session_mod.compact_trajectory_with_stats(msgs, max_turns=6, max_chars=2400)
-    assert compacted == session_mod.compact_trajectory(msgs, max_turns=6, max_chars=2400)
+    compacted, stats = session_mod.compact_trajectory_with_stats(
+        msgs, max_turns=6, max_chars=2400
+    )
+    assert compacted == session_mod.compact_trajectory(
+        msgs, max_turns=6, max_chars=2400
+    )
     assert stats["turns_total"] == 6 and stats["turns_kept"] <= 6
     assert stats["compacted_chars"] < stats["raw_chars"]
     assert stats["saved_pct"] > 0.0
@@ -689,24 +940,48 @@ def test_compact_trajectory_with_stats_and_prompt_stability():
     board_a = {
         "t_resource": {
             "status": "ok",
-            "findings": [{"severity": "high", "evidence": ["proc:1"], "detail": "proc:1: comm=svc"}],
+            "findings": [
+                {
+                    "severity": "high",
+                    "evidence": ["proc:1"],
+                    "detail": "proc:1: comm=svc",
+                }
+            ],
             "evidence_map": {"proc:1": ["unit:svc", "pid:1"]},
         },
         "t_log": {
             "status": "ok",
-            "findings": [{"severity": "high", "evidence": ["log:t1"], "detail": "log:t1: unit=svc"}],
+            "findings": [
+                {
+                    "severity": "high",
+                    "evidence": ["log:t1"],
+                    "detail": "log:t1: unit=svc",
+                }
+            ],
             "evidence_map": {"log:t1": ["unit:svc", "pid:1"]},
         },
     }
     board_b = {
         "t_resource": {
             "status": "ok",
-            "findings": [{"severity": "high", "evidence": ["proc:1"], "detail": "proc:1: comm=svc"}],
+            "findings": [
+                {
+                    "severity": "high",
+                    "evidence": ["proc:1"],
+                    "detail": "proc:1: comm=svc",
+                }
+            ],
             "evidence_map": {"proc:1": ["pid:1", "unit:svc"]},
         },
         "t_log": {
             "status": "ok",
-            "findings": [{"severity": "high", "evidence": ["log:t1"], "detail": "log:t1: unit=svc"}],
+            "findings": [
+                {
+                    "severity": "high",
+                    "evidence": ["log:t1"],
+                    "detail": "log:t1: unit=svc",
+                }
+            ],
             "evidence_map": {"log:t1": ["pid:1", "unit:svc"]},
         },
     }
@@ -751,7 +1026,9 @@ def test_perfetto_api_and_overview_context_metrics(isolated_studio):
         {"ts": 10.15, "ev": "task_end", "task": "t_resource", "state": "done"},
         {"ts": 10.20, "ev": "run_end"},
     ]
-    (run_dir / "parallel.jsonl").write_text("\n".join(json.dumps(x) for x in trace_lines) + "\n", encoding="utf-8")
+    (run_dir / "parallel.jsonl").write_text(
+        "\n".join(json.dumps(x) for x in trace_lines) + "\n", encoding="utf-8"
+    )
 
     r_pf = _req(handle, "GET", f"/api/runs/{run_id}/perfetto")
     assert r_pf.status_code == 200
@@ -761,4 +1038,6 @@ def test_perfetto_api_and_overview_context_metrics(isolated_studio):
 
     r_dl = _req(handle, "GET", f"/api/runs/{run_id}/perfetto?download=1")
     assert r_dl.status_code == 200
-    assert f"coagentos-{run_id}.perfetto.json" in r_dl.headers.get("content-disposition", "")
+    assert f"coagentos-{run_id}.perfetto.json" in r_dl.headers.get(
+        "content-disposition", ""
+    )

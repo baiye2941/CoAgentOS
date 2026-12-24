@@ -62,7 +62,7 @@ def _read_env_local_safe() -> dict[str, str]:
         if not line or line.startswith("#") or "=" not in line:
             continue
         if line.startswith("export "):
-            line = line[len("export "):].strip()
+            line = line[len("export ") :].strip()
         k, v = line.split("=", 1)
         k = k.strip()
         if k not in _NON_SECRET_ENV_KEYS:
@@ -175,7 +175,11 @@ def _scan_models(models_dir: Path) -> tuple[list[dict[str, Any]], list[str]]:
             seen.add(entry)
             cfg = entry / "config.json"
             manifest = entry / ".coagent_manifest.json"
-            weights = list(entry.glob("*.safetensors")) + list(entry.glob("*.bin")) + list(entry.glob("*.gguf"))
+            weights = (
+                list(entry.glob("*.safetensors"))
+                + list(entry.glob("*.bin"))
+                + list(entry.glob("*.gguf"))
+            )
             parts = list(entry.rglob("*.part"))
             size_bytes = sum(f.stat().st_size for f in entry.rglob("*") if f.is_file())
             if cfg.exists() or manifest.exists() or weights:
@@ -237,7 +241,7 @@ def _check_pip_available(venv_path: Path, coagent_venv: Path) -> tuple[bool, str
         return (
             False,
             f"缺失 ({sys.executable})：Cerebrum 加载 Agent 依赖 python -m pip",
-            f"执行 uv pip install --python \"{sys.executable}\" pip 或 python scripts/setup_env.py --mode studio",
+            f'执行 uv pip install --python "{sys.executable}" pip 或 python scripts/setup_env.py --mode studio',
         )
 
     ok, out = _run_cmd([str(target_py), "-c", "import pip; print(pip.__version__)"])
@@ -246,7 +250,7 @@ def _check_pip_available(venv_path: Path, coagent_venv: Path) -> tuple[bool, str
     return (
         False,
         f"缺失 ({target_py})：Cerebrum 加载 Agent 依赖 python -m pip",
-        f"执行 uv pip install --python \"{target_py}\" pip 或 python scripts/setup_env.py --mode studio",
+        f'执行 uv pip install --python "{target_py}" pip 或 python scripts/setup_env.py --mode studio',
     )
 
 
@@ -277,6 +281,7 @@ def _check_ram_gb() -> tuple[float, float]:
     """Return (total_gb, avail_gb) using pure stdlib on Linux and Windows."""
     try:
         if os.name == "nt":
+
             class _MEMORYSTATUSEX(ctypes.Structure):
                 _fields_ = [
                     ("dwLength", ctypes.c_ulong),
@@ -293,11 +298,17 @@ def _check_ram_gb() -> tuple[float, float]:
             stat = _MEMORYSTATUSEX()
             stat.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
-                return round(stat.ullTotalPhys / (1024**3), 1), round(stat.ullAvailPhys / (1024**3), 1)
+                return round(stat.ullTotalPhys / (1024**3), 1), round(
+                    stat.ullAvailPhys / (1024**3), 1
+                )
         elif Path("/proc/meminfo").exists():
             total_kb = 0
             avail_kb = 0
-            for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="replace").splitlines():
+            for line in (
+                Path("/proc/meminfo")
+                .read_text(encoding="utf-8", errors="replace")
+                .splitlines()
+            ):
                 if line.startswith("MemTotal:"):
                     total_kb = int(line.split()[1])
                 elif line.startswith("MemAvailable:"):
@@ -319,7 +330,9 @@ def _detect_linux_distro() -> str:
         return ""
     try:
         kv: dict[str, str] = {}
-        for line in os_release.read_text(encoding="utf-8", errors="replace").splitlines():
+        for line in os_release.read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines():
             if "=" not in line or line.startswith("#"):
                 continue
             k, v = line.split("=", 1)
@@ -334,8 +347,12 @@ def _check_runtimes() -> dict[str, Any]:
     ollama_installed = bool(shutil.which("ollama"))
     ollama_online = False
     if ollama_installed:
-        ollama_online = bool(_check_http("http://127.0.0.1:11434/api/tags", timeout=1.0).get("online"))
-    llama_server_installed = bool(shutil.which("llama-server") or shutil.which("llama-cli"))
+        ollama_online = bool(
+            _check_http("http://127.0.0.1:11434/api/tags", timeout=1.0).get("online")
+        )
+    llama_server_installed = bool(
+        shutil.which("llama-server") or shutil.which("llama-cli")
+    )
     cargo_installed = bool(shutil.which("cargo"))
     rustc_version = ""
     if shutil.which("rustc"):
@@ -505,13 +522,18 @@ def _build_deploy_recommendation(
     """Recommend local GPU deployment vs ≤4B lightweight local or cloud GPU/API."""
     sel_id = selected_entry.get("id", "") if selected_entry else ""
     min_vram_gb = float((selected_entry or {}).get("min_vram_gb") or 0)
-    vram_mb = int(gpu["gpus"][0]["memory_total_mb"]) if gpu.get("available") and gpu.get("gpus") else 0
+    vram_mb = (
+        int(gpu["gpus"][0]["memory_total_mb"])
+        if gpu.get("available") and gpu.get("gpus")
+        else 0
+    )
     vram_gb = vram_mb / 1024.0 if vram_mb > 0 else 0.0
 
     light_candidates = [
         m["id"]
         for m in (catalog.get("models") or [])
-        if m.get("compliance") == "compliant_light" and (vram_gb <= 0 or float(m.get("min_vram_gb") or 0) <= vram_gb)
+        if m.get("compliance") == "compliant_light"
+        and (vram_gb <= 0 or float(m.get("min_vram_gb") or 0) <= vram_gb)
     ]
 
     if not gpu.get("available"):
@@ -538,10 +560,14 @@ def _build_deploy_recommendation(
     }
 
 
-def _select_model_entry(catalog: dict[str, Any], target_name: str) -> dict[str, Any] | None:
+def _select_model_entry(
+    catalog: dict[str, Any], target_name: str
+) -> dict[str, Any] | None:
     models = catalog.get("models") or []
     for m in models:
-        if target_name and (target_name == m.get("id") or target_name == m.get("served_name")):
+        if target_name and (
+            target_name == m.get("id") or target_name == m.get("served_name")
+        ):
             return m
     default_id = catalog.get("default_model_id", "")
     for m in models:
@@ -569,25 +595,53 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
             return env_local_vals[env_key].strip()
         return default
 
-    coagent_dir = Path(pick(("coagent_dir", "COAGENT_DIR"), "COAGENT_DIR", str(COAGENT_DIR)))
-    models_dir = Path(pick(("models_dir", "COAGENT_MODELS_DIR"), "COAGENT_MODELS_DIR", str(coagent_dir / "models")))
+    coagent_dir = Path(
+        pick(("coagent_dir", "COAGENT_DIR"), "COAGENT_DIR", str(COAGENT_DIR))
+    )
+    models_dir = Path(
+        pick(
+            ("models_dir", "COAGENT_MODELS_DIR"),
+            "COAGENT_MODELS_DIR",
+            str(coagent_dir / "models"),
+        )
+    )
 
-    py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    py_ver = (
+        f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    )
     py_aios_ok = (3, 10) <= sys.version_info[:2] < (3, 12)
 
     aios_dir = REPO_ROOT / "AIOS"
     cerebrum_dir = REPO_ROOT / "Cerebrum"
     aios_cfg = aios_dir / "aios" / "config" / "config.yaml"
     aios_tpl = REPO_ROOT / "config" / "aios.config.yaml"
-    sysprobe_default = str(REPO_ROOT / "sysprobe-rs" / "target" / "release" / ("sysprobe.exe" if os.name == "nt" else "sysprobe"))
-    sysprobe_bin = Path(pick(("sysprobe_bin", "SYSPROBE_BIN"), "SYSPROBE_BIN", sysprobe_default))
+    sysprobe_default = str(
+        REPO_ROOT
+        / "sysprobe-rs"
+        / "target"
+        / "release"
+        / ("sysprobe.exe" if os.name == "nt" else "sysprobe")
+    )
+    sysprobe_bin = Path(
+        pick(("sysprobe_bin", "SYSPROBE_BIN"), "SYSPROBE_BIN", sysprobe_default)
+    )
     venv_path = REPO_ROOT / ".venv"
     coagent_venv = coagent_dir / "venv"
 
-    kernel_url = pick(("kernel_url", "CEREBRUM_KERNEL_URL"), "CEREBRUM_KERNEL_URL", "http://127.0.0.1:8000").rstrip("/")
-    llm_base = pick(("llm_base_url", "LLM_BASE_URL"), "LLM_BASE_URL", "http://127.0.0.1:8091/v1").rstrip("/")
-    hive_url = pick(("hive_url", "HIVE_GATEWAY_URL"), "HIVE_GATEWAY_URL", "http://127.0.0.1:8100").rstrip("/")
-    selected_model_ref = pick(("model_id", "llm_model", "MODEL_ID", "LLM_MODEL"), "LLM_MODEL", "")
+    kernel_url = pick(
+        ("kernel_url", "CEREBRUM_KERNEL_URL"),
+        "CEREBRUM_KERNEL_URL",
+        "http://127.0.0.1:8000",
+    ).rstrip("/")
+    llm_base = pick(
+        ("llm_base_url", "LLM_BASE_URL"), "LLM_BASE_URL", "http://127.0.0.1:8091/v1"
+    ).rstrip("/")
+    hive_url = pick(
+        ("hive_url", "HIVE_GATEWAY_URL"), "HIVE_GATEWAY_URL", "http://127.0.0.1:8100"
+    ).rstrip("/")
+    selected_model_ref = pick(
+        ("model_id", "llm_model", "MODEL_ID", "LLM_MODEL"), "LLM_MODEL", ""
+    )
 
     catalog = _load_catalog()
     selected_entry = _select_model_entry(catalog, selected_model_ref)
@@ -612,10 +666,18 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
         runtimes=runtimes,
         target_py=str(
             (venv_path / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
-            if (venv_path / ("Scripts/python.exe" if os.name == "nt" else "bin/python")).exists()
+            if (
+                venv_path / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            ).exists()
             else (
-                (coagent_venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
-                if (coagent_venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")).exists()
+                (
+                    coagent_venv
+                    / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+                )
+                if (
+                    coagent_venv
+                    / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+                ).exists()
                 else sys.executable
             )
         ),
@@ -627,24 +689,38 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
         ok_sp, sp_out = _run_cmd([str(sysprobe_bin), "--version"])
         sysprobe_ok = ok_sp
         sysprobe_detail = (
-            f"{sysprobe_bin} ({sp_out.splitlines()[0]})" if ok_sp and sp_out else
-            (str(sysprobe_bin) if ok_sp else f"文件存在但无法执行 ({sysprobe_bin}): {sp_out[:120]}")
+            f"{sysprobe_bin} ({sp_out.splitlines()[0]})"
+            if ok_sp and sp_out
+            else (
+                str(sysprobe_bin)
+                if ok_sp
+                else f"文件存在但无法执行 ({sysprobe_bin}): {sp_out[:120]}"
+            )
         )
     if sysprobe_ok:
         auto_fix_actions = [a for a in auto_fix_actions if a["id"] != "build_sysprobe"]
 
-    # VRAM 与当前选定模型要求比对
     if not gpu["available"]:
-        vram_status, vram_detail, vram_hint = "SKIP", "未检测到 NVIDIA GPU，跳过显存匹配校验", ""
+        vram_status, vram_detail, vram_hint = (
+            "SKIP",
+            "未检测到 NVIDIA GPU，跳过显存匹配校验",
+            "",
+        )
     elif selected_entry is None:
-        vram_status, vram_detail, vram_hint = "SKIP", "模型目录为空，跳过显存匹配校验", ""
+        vram_status, vram_detail, vram_hint = (
+            "SKIP",
+            "模型目录为空，跳过显存匹配校验",
+            "",
+        )
     else:
         total_vram_gb = gpu["gpus"][0]["memory_total_mb"] / 1024.0
         min_vram_gb = float(selected_entry.get("min_vram_gb") or 0)
         sel_name = selected_entry.get("id", "unknown")
         if min_vram_gb <= 0 or total_vram_gb >= min_vram_gb:
             vram_status = "PASS"
-            vram_detail = f"{total_vram_gb:.1f} GB ≥ {sel_name} 建议显存 {min_vram_gb:g} GB"
+            vram_detail = (
+                f"{total_vram_gb:.1f} GB ≥ {sel_name} 建议显存 {min_vram_gb:g} GB"
+            )
             vram_hint = ""
         else:
             vram_status = "WARN"
@@ -653,9 +729,30 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
 
     skip_services = bool(ov.get("skip_services", False))
     services = {
-        "llm_endpoint": {"url": f"{llm_base}/models", **({"online": False, "status": 0, "error": "skipped"} if skip_services else _check_http(f"{llm_base}/models"))},
-        "aios_kernel": {"url": f"{kernel_url}/status", **({"online": False, "status": 0, "error": "skipped"} if skip_services else _check_http(f"{kernel_url}/status"))},
-        "hive_gateway": {"url": f"{hive_url}/metrics", **({"online": False, "status": 0, "error": "skipped"} if skip_services else _check_http(f"{hive_url}/metrics"))},
+        "llm_endpoint": {
+            "url": f"{llm_base}/models",
+            **(
+                {"online": False, "status": 0, "error": "skipped"}
+                if skip_services
+                else _check_http(f"{llm_base}/models")
+            ),
+        },
+        "aios_kernel": {
+            "url": f"{kernel_url}/status",
+            **(
+                {"online": False, "status": 0, "error": "skipped"}
+                if skip_services
+                else _check_http(f"{kernel_url}/status")
+            ),
+        },
+        "hive_gateway": {
+            "url": f"{hive_url}/metrics",
+            **(
+                {"online": False, "status": 0, "error": "skipped"}
+                if skip_services
+                else _check_http(f"{hive_url}/metrics")
+            ),
+        },
     }
 
     cache_root = coagent_dir / "cache"
@@ -672,14 +769,26 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
             "label": "uv 包管理器",
             "status": "PASS" if shutil.which("uv") else "WARN",
             "detail": shutil.which("uv") or "未安装（仅影响 uv sync）",
-            "hint": "" if shutil.which("uv") else "pip install uv 或参考 https://docs.astral.sh/uv/",
+            "hint": ""
+            if shutil.which("uv")
+            else "pip install uv 或参考 https://docs.astral.sh/uv/",
         },
         {
             "id": "venv",
             "label": "工作区隔离环境",
-            "status": "PASS" if (venv_path.exists() or coagent_venv.exists()) else "WARN",
-            "detail": str(venv_path if venv_path.exists() else coagent_venv if coagent_venv.exists() else "未创建"),
-            "hint": "" if (venv_path.exists() or coagent_venv.exists()) else "运行 python scripts/setup_env.py --mode studio",
+            "status": "PASS"
+            if (venv_path.exists() or coagent_venv.exists())
+            else "WARN",
+            "detail": str(
+                venv_path
+                if venv_path.exists()
+                else coagent_venv
+                if coagent_venv.exists()
+                else "未创建"
+            ),
+            "hint": ""
+            if (venv_path.exists() or coagent_venv.exists())
+            else "运行 python scripts/setup_env.py --mode studio",
         },
         {
             "id": "pip",
@@ -691,9 +800,13 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
         {
             "id": "disk",
             "label": "工作区磁盘空间",
-            "status": "PASS" if disk["free_gb"] >= 20 else ("WARN" if disk["free_gb"] >= 5 else "FAIL"),
+            "status": "PASS"
+            if disk["free_gb"] >= 20
+            else ("WARN" if disk["free_gb"] >= 5 else "FAIL"),
             "detail": f"可用 {disk['free_gb']} GB / 总计 {disk['total_gb']} GB（建议 ≥20 GB；缓存与模型存放于 .coagent/）",
-            "hint": "" if disk["free_gb"] >= 20 else "可用空间低于 20 GB；建议清理磁盘或仅下载 ≤8B/4B 量化模型",
+            "hint": ""
+            if disk["free_gb"] >= 20
+            else "可用空间低于 20 GB；建议清理磁盘或仅下载 ≤8B/4B 量化模型",
         },
         {
             "id": "gpu",
@@ -705,7 +818,9 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
                 if gpu["available"]
                 else gpu["note"]
             ),
-            "hint": "" if gpu["available"] else "可在无 GPU 环境使用回放/离线演示模式调试，录制真机性能时切换至 GPU 机器",
+            "hint": ""
+            if gpu["available"]
+            else "可在无 GPU 环境使用回放/离线演示模式调试，录制真机性能时切换至 GPU 机器",
         },
         {
             "id": "gpu_vram",
@@ -719,19 +834,27 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
             "label": "Rust 探针 sysprobe",
             "status": "PASS" if sysprobe_ok else "WARN",
             "detail": sysprobe_detail,
-            "hint": "" if sysprobe_ok else "Linux 下执行 cd sysprobe-rs && cargo build --release --locked",
+            "hint": ""
+            if sysprobe_ok
+            else "Linux 下执行 cd sysprobe-rs && cargo build --release --locked",
         },
         {
             "id": "shell_eol",
             "label": "Shell 脚本换行符 (LF)",
             "status": "PASS" if not crlf_scripts else "WARN",
-            "detail": "所有 *.sh 均为 LF" if not crlf_scripts else f"检测到 CRLF：{', '.join(crlf_scripts)}",
-            "hint": "" if not crlf_scripts else "在 Linux 运行前请转为 LF 换行符（仓库 .gitattributes 已强制 *.sh text eol=lf）",
+            "detail": "所有 *.sh 均为 LF"
+            if not crlf_scripts
+            else f"检测到 CRLF：{', '.join(crlf_scripts)}",
+            "hint": ""
+            if not crlf_scripts
+            else "在 Linux 运行前请转为 LF 换行符（仓库 .gitattributes 已强制 *.sh text eol=lf）",
         },
         {
             "id": "aios_source",
             "label": "AIOS 内核与 Cerebrum SDK",
-            "status": "PASS" if (aios_dir.exists() and cerebrum_dir.exists()) else "FAIL",
+            "status": "PASS"
+            if (aios_dir.exists() and cerebrum_dir.exists())
+            else "FAIL",
             "detail": f"AIOS={'OK' if aios_dir.exists() else '缺失'}, Cerebrum={'OK' if cerebrum_dir.exists() else '缺失'}",
             "hint": "",
         },
@@ -739,8 +862,12 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
             "id": "aios_config",
             "label": "AIOS 配置渲染",
             "status": "PASS" if aios_cfg.exists() else "WARN",
-            "detail": str(aios_cfg) if aios_cfg.exists() else f"未生成（模板 {aios_tpl.name} 就绪）",
-            "hint": "" if aios_cfg.exists() else "在 Studio「模型与设置」一键渲染，或执行 scripts/setup_env.py --render-config",
+            "detail": str(aios_cfg)
+            if aios_cfg.exists()
+            else f"未生成（模板 {aios_tpl.name} 就绪）",
+            "hint": ""
+            if aios_cfg.exists()
+            else "在 Studio「模型与设置」一键渲染，或执行 scripts/setup_env.py --render-config",
         },
         {
             "id": "models",
@@ -751,25 +878,36 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
                 if any(m["ready"] for m in models)
                 else f"未下载到本地（目录：{models_dir}）"
             ),
-            "hint": "" if any(m["ready"] for m in models) else "在 Studio「模型与设置」一键从魔搭 ModelScope 或 Hugging Face 下载",
+            "hint": ""
+            if any(m["ready"] for m in models)
+            else "在 Studio「模型与设置」一键从魔搭 ModelScope 或 Hugging Face 下载",
         },
         {
             "id": "orphan_models",
             "label": "模型目录残留检查",
             "status": "PASS" if not orphan_dirs else "WARN",
-            "detail": "无空目录或异常残留" if not orphan_dirs else f"检测到空/残留目录：{', '.join(orphan_dirs)}",
-            "hint": "" if not orphan_dirs else "可安全删除空的残留目录，或重新运行下载器完成校验",
+            "detail": "无空目录或异常残留"
+            if not orphan_dirs
+            else f"检测到空/残留目录：{', '.join(orphan_dirs)}",
+            "hint": ""
+            if not orphan_dirs
+            else "可安全删除空的残留目录，或重新运行下载器完成校验",
         },
         {
             "id": "core_deps",
             "label": "核心 Python 依赖",
-            "status": "PASS" if all(packages[k]["installed"] for k in ("pydantic", "requests", "pyyaml")) else "FAIL",
+            "status": "PASS"
+            if all(packages[k]["installed"] for k in ("pydantic", "requests", "pyyaml"))
+            else "FAIL",
             "detail": ", ".join(
                 f"{k}={v['version'] or '缺失'}"
                 for k, v in packages.items()
-                if k in ("pydantic", "requests", "pyyaml", "fastapi", "uvicorn", "pytest")
+                if k
+                in ("pydantic", "requests", "pyyaml", "fastapi", "uvicorn", "pytest")
             ),
-            "hint": "" if all(packages[k]["installed"] for k in ("pydantic", "requests", "pyyaml")) else "运行 python scripts/setup_env.py --mode studio",
+            "hint": ""
+            if all(packages[k]["installed"] for k in ("pydantic", "requests", "pyyaml"))
+            else "运行 python scripts/setup_env.py --mode studio",
         },
         {
             "id": "service_llm",
@@ -780,7 +918,9 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
                 if services["llm_endpoint"]["online"]
                 else f"离线或未启动 ({services['llm_endpoint']['url']} · {services['llm_endpoint'].get('error', '')})"
             ),
-            "hint": "" if services["llm_endpoint"]["online"] else "离线回放模式无需启动；真机模式请运行 vLLM 服务",
+            "hint": ""
+            if services["llm_endpoint"]["online"]
+            else "离线回放模式无需启动；真机模式请运行 vLLM 服务",
         },
         {
             "id": "service_aios",
@@ -791,7 +931,9 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
                 if services["aios_kernel"]["online"]
                 else f"离线或未启动 ({services['aios_kernel']['url']} · {services['aios_kernel'].get('error', '')})"
             ),
-            "hint": "" if services["aios_kernel"]["online"] else "离线回放模式无需启动；真机模式请运行 AIOS/runtime/launch.py",
+            "hint": ""
+            if services["aios_kernel"]["online"]
+            else "离线回放模式无需启动；真机模式请运行 AIOS/runtime/launch.py",
         },
         {
             "id": "service_hive",
@@ -802,7 +944,9 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
                 if services["hive_gateway"]["online"]
                 else f"离线或未启动 ({services['hive_gateway']['url']} · {services['hive_gateway'].get('error', '')})"
             ),
-            "hint": "" if services["hive_gateway"]["online"] else "仅集群多机压测场景需要",
+            "hint": ""
+            if services["hive_gateway"]["online"]
+            else "仅集群多机压测场景需要",
         },
     ]
 
@@ -831,7 +975,9 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
         "packages": packages,
         "models": models,
         "orphan_model_dirs": orphan_dirs,
-        "deploy_recommendation": _build_deploy_recommendation(catalog, selected_entry, gpu),
+        "deploy_recommendation": _build_deploy_recommendation(
+            catalog, selected_entry, gpu
+        ),
         "services": services,
         "checks": checks,
         "summary": {
@@ -846,8 +992,12 @@ def collect_report(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="CoAgentOS 一键环境检测")
     parser.add_argument("--json", action="store_true", help="输出结构化 JSON")
-    parser.add_argument("--model", default="", help="指定目标模型 ID 或 served_name 用于显存匹配")
-    parser.add_argument("--skip-services", action="store_true", help="跳过在线 HTTP 服务探测")
+    parser.add_argument(
+        "--model", default="", help="指定目标模型 ID 或 served_name 用于显存匹配"
+    )
+    parser.add_argument(
+        "--skip-services", action="store_true", help="跳过在线 HTTP 服务探测"
+    )
     args = parser.parse_args()
 
     overrides: dict[str, Any] = {}

@@ -7,7 +7,6 @@
 import time
 
 import pytest
-
 from hive.kernel.collector import (
     CollectorConfig,
     ReplicaCollector,
@@ -16,7 +15,9 @@ from hive.kernel.collector import (
 from hive.kernel.registry import ReplicaRegistry, ReplicaSpec
 
 
-def _spec(name: str, base_url: str = "http://h:8000/v1", metrics_url: str = "") -> ReplicaSpec:
+def _spec(
+    name: str, base_url: str = "http://h:8000/v1", metrics_url: str = ""
+) -> ReplicaSpec:
     return ReplicaSpec(
         name=name,
         base_url=base_url,
@@ -29,7 +30,9 @@ def _spec(name: str, base_url: str = "http://h:8000/v1", metrics_url: str = "") 
 def test_metrics_url_derivation():
     """显式 metrics_url 优先；否则去掉 /v1 拼 /metrics。"""
     assert metrics_url_for(_spec("a")) == "http://h:8000/metrics"
-    assert metrics_url_for(_spec("a", base_url="http://h:8000")) == "http://h:8000/metrics"
+    assert (
+        metrics_url_for(_spec("a", base_url="http://h:8000")) == "http://h:8000/metrics"
+    )
     assert (
         metrics_url_for(_spec("a", metrics_url="http://m:9000/metrics"))
         == "http://m:9000/metrics"

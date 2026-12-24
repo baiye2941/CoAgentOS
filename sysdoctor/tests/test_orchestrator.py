@@ -7,45 +7,58 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import agents.diagnoser.entry as diagnoser_entry      # noqa: E402
-import agents.planner.entry as planner_entry          # noqa: E402
-from sysdoctor_core import base                       # noqa: E402
-from sysdoctor_core.orchestrator import run_sysdoctor  # noqa: E402
-from sysdoctor_core.schemas import (                  # noqa: E402
+import agents.diagnoser.entry as diagnoser_entry
+import agents.planner.entry as planner_entry
+from eval.verify_correctness import audit
+from sysdoctor_core import base
+from sysdoctor_core.orchestrator import run_sysdoctor
+from sysdoctor_core.schemas import (
     CompactDiagnosis,
     CompactRootCause,
-    Diagnosis,
-    Finding,
-    Findings,
     Plan,
     Review,
-    RootCause,
     SeverityReport,
     Subtask,
 )
-from sysdoctor_core.trace_eval import (               # noqa: E402
+from sysdoctor_core.trace_eval import (
     analyze_trace,
     check_requirements,
     load_trace,
 )
-from eval.verify_correctness import audit             # noqa: E402
-from tools.sysprobe import client                     # noqa: E402
+from tools.sysprobe import client
 
-FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "sysprobe")
+FIXTURES = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "fixtures", "sysprobe"
+)
 
 
 def _fake_model(agent, system, user, model_cls, **kwargs):
     """按 schema 返回固定对象；用 agent 名选择对应领域的合法证据。"""
     _ = system, user, kwargs
     if model_cls is Plan:
-        ids = {"cpu_mem": "t_resource", "disk": "t_disk", "network": "t_network", "log": "t_log"}
-        return Plan(subtasks=[Subtask(id=tid, capability=cap, focus="测试", depends_on=[]) for cap, tid in ids.items()])
+        ids = {
+            "cpu_mem": "t_resource",
+            "disk": "t_disk",
+            "network": "t_network",
+            "log": "t_log",
+        }
+        return Plan(
+            subtasks=[
+                Subtask(id=tid, capability=cap, focus="测试", depends_on=[])
+                for cap, tid in ids.items()
+            ]
+        )
 
     if model_cls is SeverityReport:
         # 假模型也留一点执行时间：否则四个任务可能在微秒级首尾相接，
         # trace 峰值无法证明调度器确实打开了四条 worker。
         time.sleep(0.02)
-        counts = {"resource_analyst": 2, "storage_analyst": 2, "network_analyst": 1, "log_analyst": 1}
+        counts = {
+            "resource_analyst": 2,
+            "storage_analyst": 2,
+            "network_analyst": 1,
+            "log_analyst": 1,
+        }
         return SeverityReport(severities=["high"] * counts[agent])
 
     if model_cls is CompactDiagnosis:

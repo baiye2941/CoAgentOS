@@ -12,7 +12,6 @@
 import random
 
 import pytest
-
 from hive.bench.loadgen import (
     LoadConfig,
     build_prompt_for_request,
@@ -71,7 +70,9 @@ def test_streaming_load_reports_metrics(mock_server):
 
 def test_all_failures_are_counted(mock_server):
     """服务端全 500 时：成功率 0，错误样例能定位问题。"""
-    server, _ = create_server(port=0, config=MockConfig(tokens=4, delay_ms=0.0, fail_rate=1.0))
+    server, _ = create_server(
+        port=0, config=MockConfig(tokens=4, delay_ms=0.0, fail_rate=1.0)
+    )
     try:
         cfg = LoadConfig(
             base_url=_base_url(server),
@@ -215,8 +216,8 @@ def test_multi_slo_goodput_drops_when_e2e_is_tight(mock_server):
 
     summary = run_load(cfg).summary
 
-    assert summary["goodput"] == 4          # TTFT 口径仍然全过
-    assert summary["goodput_e2e"] == 0      # E2E 口径全挂
+    assert summary["goodput"] == 4  # TTFT 口径仍然全过
+    assert summary["goodput_e2e"] == 0  # E2E 口径全挂
     assert summary["goodput_all"] == 0
     assert summary["goodput_tokens"] == 0
     assert summary["dead_work_tokens"] == 32  # 4 × 8 个白做的 token

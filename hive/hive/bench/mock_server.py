@@ -24,18 +24,23 @@ from __future__ import annotations
 
 # argparse：命令行入口，方便手动起一个服务做联调。
 import argparse
+
 # json：请求/响应编解码。
 import json
+
 # random：按 fail_rate 随机失败；测试里传 1.0 就是必失败。
 import random
+
 # threading：serve_forever 会阻塞，测试需要它在后台线程里跑。
 import threading
+
 # time.sleep：模拟每个 token 的生成间隔。
 import time
+from dataclasses import dataclass
+
 # BaseHTTPRequestHandler / ThreadingHTTPServer：标准库 HTTP 服务。
 #   Threading 版本每个连接一个线程，才能同时处理多个并发压测请求。
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
@@ -68,7 +73,7 @@ class MockHandler(BaseHTTPRequestHandler):
     """
 
     # 覆盖父类方法，关掉默认的访问日志（每请求一行，压测时会把终端刷爆）。
-    def log_message(self, format: str, *args) -> None:  # noqa: A002 —— 参数名沿用父类签名
+    def log_message(self, format: str, *args) -> None:
         return
 
     def do_GET(self) -> None:
@@ -90,7 +95,7 @@ class MockHandler(BaseHTTPRequestHandler):
             "vllm:num_requests_running 1.0\n"
             "# TYPE vllm:num_requests_waiting gauge\n"
             "vllm:num_requests_waiting 0.0\n"
-        ).encode("utf-8")
+        ).encode()
 
         self.send_response(200)
         self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
@@ -299,13 +304,19 @@ def main(argv: list[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(description="OpenAI 兼容的离线假推理服务")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8099, help="监听端口；0 表示自动分配")
+    parser.add_argument(
+        "--port", type=int, default=8099, help="监听端口；0 表示自动分配"
+    )
     parser.add_argument("--tokens", type=int, default=32, help="每次响应的 token 数")
-    parser.add_argument("--delay-ms", type=float, default=10.0, help="每 token 间隔（毫秒）")
+    parser.add_argument(
+        "--delay-ms", type=float, default=10.0, help="每 token 间隔（毫秒）"
+    )
     parser.add_argument("--fail-rate", type=float, default=0.0, help="失败概率 0–1")
     args = parser.parse_args(argv)
 
-    config = MockConfig(tokens=args.tokens, delay_ms=args.delay_ms, fail_rate=args.fail_rate)
+    config = MockConfig(
+        tokens=args.tokens, delay_ms=args.delay_ms, fail_rate=args.fail_rate
+    )
     server, _ = create_server(args.host, args.port, config)
     host, port = server.server_address[:2]
     print(f"mock server listening on http://{host}:{port}/v1")

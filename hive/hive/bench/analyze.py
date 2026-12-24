@@ -1,42 +1,16 @@
 """把 M0 的一批压测报告（c*.json）汇总成一张 Markdown 表。
-
-使用场景
---------
-M0 并发扫描会产出很多份 JSON，例如：
-
-    runs/m0/c1.json
-    runs/m0/c2.json
-    runs/m0/c4.json
-    ...
-
-手工一份份翻数字既慢又容易抄错。本模块做三件事：
-
-    1. load_report  读一份报告 JSON；
-    2. analyze_reports  把多份报告压成"一行一个并发点"的列表；
-    3. render_markdown  渲染成可直接贴进交接文档的表格。
-
-为什么必须兼容旧报告
---------------------
-新字段（e2e 延迟、goodput_all、metrics）是逐步加进 loadgen 的，
-磁盘上一定会同时存在"旧格式"和"新格式"的报告。
-分析器遇到缺字段时必须填 None（表格里显示 "-"），**不能 KeyError**，
-否则加一个字段就要回头重跑所有历史压测。
-
-依赖
-----
-只用标准库（argparse / glob / json）。分析脚本不该引入任何第三方包。
+职责：load_report 读取单份报告，analyze_reports 压成一行一个并发点，
+render_markdown 渲染成可直接贴进交接文档的表格。
+必须兼容旧报告：e2e 延迟、goodput_all、metrics 等字段是逐步加入 loadgen 的，
+磁盘上会同时存在新旧格式；缺字段时填 None（表格显示 "-"），不能 KeyError。
+仅使用标准库（argparse / glob / json）。
 """
 
 from __future__ import annotations
 
-# argparse：标准库命令行解析，把 `--output out.md` 变成 Python 变量。
 import argparse
-# glob：按通配符展开文件路径，例如 "runs/m0/c*.json"。
-# 用它可以一次喂多个并发点的报告，不必手工列文件名。
 import glob
-# json：读取 loadgen 落盘的报告。
 import json
-# Any：类型注解，表示"这里可以是任意类型"，主要用在报告这种嵌套字典上。
 from typing import Any
 
 # ── 表格列定义：改这里就能改表头与取数逻辑 ──────────────────────────────
@@ -73,23 +47,21 @@ def _deep_get(data: Any, *keys: str) -> Any:
     data : Any
         起点，通常是报告里的某个子字典。
     *keys : str
-        要依次取出的键。`*keys` 是"可变位置参数"：
-        调用时可以传任意个，函数内部收到的是一个元组。
+        要依次取出的键。
 
     返回
     ----
     Any
         取到的值；路径断掉时返回 None。
 
-    为什么不用 data["a"]["b"]：
+    不用 data["a"]["b"] 直接下标的原因：
         旧报告没有新字段，直接下标会抛 KeyError，整个分析中断。
-        分析器的职责是"有多少显示多少"，缺失应当是 None 而不是崩溃。
+        分析器的职责是有多少显示多少，缺失应为 None 而不是崩溃。
     """
     current = data
     for key in keys:
         if not isinstance(current, dict):
             return None
-        # dict.get 缺键时返回 None，而不是抛异常。
         current = current.get(key)
     return current
 
@@ -113,8 +85,7 @@ def load_report(path: str) -> dict:
     顶层不是对象（例如是列表）抛 ValueError。
     读取阶段不吞异常：文件名写错时必须立刻报出来，而不是静默生成空表。
     """
-    # with open(...) 会在块结束时自动关闭文件，
-    # 即使 json.load 抛异常也不会泄漏文件句柄。with 语法首次讲解见 loadgen.py。
+
     with open(path, "r", encoding="utf-8") as fh:
         report = json.load(fh)
 
@@ -163,7 +134,7 @@ def _analyze_one(report: dict) -> dict:
     dict
         键与 `_COLUMNS` 对应；旧报告缺失的字段填 None。
     """
-    # or {} 是防御式写法：字段存在但值是 None 时也不会在后面 .get 崩溃。
+    # 防御 None 值，避免后续 .get 崩溃。
     config = report.get("config") or {}
     summary = report.get("summary") or {}
     metrics = _extract_metrics(report)
@@ -201,11 +172,9 @@ def analyze_reports(reports: list[dict]) -> list[dict]:
     ----
     list[dict]
         每份报告一行，按并发升序排列。
-        为什么要排序：glob 的字典序会把 c10 排在 c2 前面，
-        直接贴进文档会把"并发曲线"看成一团乱序。
+        排序原因：glob 的字典序会把 c10 排在 c2 前面，
+        直接贴进文档会让并发曲线乱序。
     """
-    # 列表推导式：[对每个元素做什么 for 元素 in 列表]。
-    # 这里对每份报告调用 _analyze_one，得到等长的行列表。
     rows = [_analyze_one(report) for report in reports]
 
     # 并发缺失（旧报告/坏报告）时排到最后；0 是兜底值，避免 None 参与比较。
@@ -232,7 +201,7 @@ def _format_value(value: Any, kind: str) -> str:
         return "-"
 
     if kind == "pct":
-        # .1% 把 0.832 渲染成 "83.2%"；成功率和命中率都是 0–1 的比例。
+        # .1% 渲染为百分比，比例值域为 0–1。
         return f"{value:.1%}"
     if kind == "int":
         return str(int(value))
@@ -258,28 +227,24 @@ def render_markdown(rows: list[dict]) -> str:
     --------
     不抛异常。rows 为空时也会输出表头，方便确认"glob 确实没匹配到文件"。
     """
-    # 表头行：用 " | " 把每列标题连起来，两端补上竖线才是标准 Markdown 表格。
     header = "| " + " | ".join(title for _, title, _ in _COLUMNS) + " |"
-    # 分隔行：Markdown 要求表头下面紧跟一行 ---。
     separator = "| " + " | ".join("---" for _ in _COLUMNS) + " |"
 
     lines = [header, separator]
 
     if not rows:
-        # 没有数据时给一行占位，避免读者误以为渲染坏了。
+        # 无数据时输出占位行，便于确认 glob 未匹配到文件。
         lines.append("| " + " | ".join("-" for _ in _COLUMNS) + " |")
     else:
         for row in rows:
-            cells = [
-                _format_value(row.get(key), kind) for key, _, kind in _COLUMNS
-            ]
+            cells = [_format_value(row.get(key), kind) for key, _, kind in _COLUMNS]
             lines.append("| " + " | ".join(cells) + " |")
 
-    # 空行 + 引用块，说明每个数字的口径；缺了新报告时 goodput_all 会是 "-"。
+    # 口径说明置于引用块；旧报告缺字段时 goodput_all 显示 "-"。
     lines += [
         "",
         "> 口径说明：E2E 延迟使用 total_ms；goodput_all（端到端满足 SLO 的请求数）"
-        "需要包含 e2e SLO 的新报告，旧报告显示为 \"-\"。",
+        '需要包含 e2e SLO 的新报告，旧报告显示为 "-"。',
     ]
 
     return "\n".join(lines)
@@ -306,8 +271,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="把 M0 的 c*.json 压测报告汇总成一张 Markdown 表",
     )
-    # nargs="+"：这个位置参数至少要给一个，给多个会收成列表。
-    parser.add_argument("patterns", nargs="+", help="一个或多个 glob，例如 runs/m0/c*.json")
+    parser.add_argument(
+        "patterns", nargs="+", help="一个或多个 glob，例如 runs/m0/c*.json"
+    )
     parser.add_argument("--output", help="把 Markdown 写到这个路径；不填只打印")
     args = parser.parse_args(argv)
 
@@ -318,8 +284,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"警告：没有匹配到文件：{pattern}")
         paths.extend(matched)
 
-    # dict.fromkeys 去重同时保留首次出现的顺序，
-    # 防止两个 pattern 有重叠时同一份报告被统计两次。
+    # 去重且保留首次出现顺序，防止 pattern 重叠时同一份报告被统计两次。
     paths = list(dict.fromkeys(paths))
 
     if not paths:
@@ -334,7 +299,6 @@ def main(argv: list[str] | None = None) -> int:
     print(markdown)
 
     if args.output:
-        # 写文件同样用 with，保证异常时也能关闭句柄。
         with open(args.output, "w", encoding="utf-8") as fh:
             fh.write(markdown)
 
@@ -342,5 +306,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    # 只有 `python -m hive.bench.analyze` 时才执行；被 import 时不会跑。
     raise SystemExit(main())

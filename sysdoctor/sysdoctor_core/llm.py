@@ -37,20 +37,24 @@ _RUNTIME_CTX: contextvars.ContextVar[dict[str, Any] | None] = contextvars.Contex
     "sysdoctor_llm_runtime_cfg",
     default=None,
 )
-_CHAT_JSON_OVERRIDE: contextvars.ContextVar[Callable[..., Any] | None] = contextvars.ContextVar(
-    "sysdoctor_llm_chat_json_override",
-    default=None,
+_CHAT_JSON_OVERRIDE: contextvars.ContextVar[Callable[..., Any] | None] = (
+    contextvars.ContextVar(
+        "sysdoctor_llm_chat_json_override",
+        default=None,
+    )
 )
-_TELEMETRY_HOOK: contextvars.ContextVar[Callable[[dict], None] | None] = contextvars.ContextVar(
-    "sysdoctor_llm_telemetry",
-    default=None,
+_TELEMETRY_HOOK: contextvars.ContextVar[Callable[[dict], None] | None] = (
+    contextvars.ContextVar(
+        "sysdoctor_llm_telemetry",
+        default=None,
+    )
 )
 # 线程局部保存最近一次后端返回的真实 usage（含 cached_tokens），保持 _post() 返回 str 兼容。
 _LAST_USAGE = threading.local()
 
-_THINK_RE = re.compile(r"<think>(.*?)</think>", re.S)
-_UNCLOSED_THINK_RE = re.compile(r"<think>(.*)$", re.S)
-_JSON_RE = re.compile(r"\{.*\}", re.S)
+_THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
+_UNCLOSED_THINK_RE = re.compile(r"<think>(.*)$", re.DOTALL)
+_JSON_RE = re.compile(r"\{.*\}", re.DOTALL)
 _HTTP_POOL_LOCK = threading.Lock()
 _HTTP_SESSION: requests.Session | None = None
 _QWEN35_RE = re.compile(r"qwen3[._-]?5", re.IGNORECASE)
@@ -373,7 +377,9 @@ def _usage_telemetry_fields(usage: dict[str, int] | None) -> dict[str, Any]:
     return fields
 
 
-def _merge_usage(acc: dict[str, int] | None, latest: dict[str, int] | None) -> dict[str, int] | None:
+def _merge_usage(
+    acc: dict[str, int] | None, latest: dict[str, int] | None
+) -> dict[str, int] | None:
     """累加多次重试调用的真实 token 用量（仅在后端确实返回 usage 时创建）。"""
     if not latest:
         return acc
@@ -396,14 +402,16 @@ def _post_via_sdk(agent: str, query: LLMQuery, kernel_url: str) -> str:
     if isinstance(payload, dict):
         body = payload.get("response", payload)
         if isinstance(body, dict):
-            _LAST_USAGE.value = _normalize_usage(body.get("usage") or payload.get("usage"))
+            _LAST_USAGE.value = _normalize_usage(
+                body.get("usage") or payload.get("usage")
+            )
             if body.get("error"):
                 raise RuntimeError(body["error"])
             return str(body.get("response_message") or "")
         _LAST_USAGE.value = _normalize_usage(payload.get("usage"))
         return str(body or "")
     _LAST_USAGE.value = _normalize_usage(getattr(payload, "usage", None))
-    if hasattr(payload, "error") and getattr(payload, "error"):
+    if hasattr(payload, "error") and payload.error:
         raise RuntimeError(str(payload.error))
     if hasattr(payload, "response_message"):
         return str(payload.response_message or "")
@@ -424,7 +432,9 @@ def _post(agent: str, query: LLMQuery, timeout: float) -> str:
     }
     headers = {"X-Hive-Priority": "interactive"}
     with cfg["sem"]:
-        resp = _http().post(f"{cfg['kernel_url']}/query", json=data, headers=headers, timeout=timeout)
+        resp = _http().post(
+            f"{cfg['kernel_url']}/query", json=data, headers=headers, timeout=timeout
+        )
     resp.raise_for_status()
     payload = resp.json()
     body = payload["response"]
@@ -473,7 +483,10 @@ def chat_json(
 
     strict = cfg["strict_json"] if strict is None else strict
     contract = _contract_template(model_cls)
-    system += "\n输出必须是压缩成一行的 JSON，字段严格匹配此模板；模板中的值只是类型占位，不要照抄：" + contract
+    system += (
+        "\n输出必须是压缩成一行的 JSON，字段严格匹配此模板；模板中的值只是类型占位，不要照抄："
+        + contract
+    )
     p_hash = _prefix_hash(system)
 
     messages = [
@@ -523,7 +536,9 @@ def chat_json(
         )
         try:
             raw = _post(agent, query, timeout)
-            real_usage_acc = _merge_usage(real_usage_acc, getattr(_LAST_USAGE, "value", None))
+            real_usage_acc = _merge_usage(
+                real_usage_acc, getattr(_LAST_USAGE, "value", None)
+            )
         except Exception as exc:
             # 传输/HTTP 异常也必须发出 llm_call_end，保证遥测成对闭合
             elapsed_ms = (time.perf_counter() - started) * 1000.0
@@ -570,7 +585,9 @@ def chat_json(
                 prompt_tokens_est=prompt_tokens_est,
                 completion_tokens_est=total_completion_tokens,
                 **_usage_telemetry_fields(real_usage_acc),
-                tps_est=round(total_completion_tokens / max(elapsed_ms / 1000.0, 0.001), 1),
+                tps_est=round(
+                    total_completion_tokens / max(elapsed_ms / 1000.0, 0.001), 1
+                ),
                 think_preview=last_think[:1200],
                 raw_preview=raw[:1200],
                 parsed=parsed.model_dump(by_alias=True),
@@ -607,7 +624,9 @@ def chat_json(
         raw_preview=last_raw[:1200],
         error=last_error,
     )
-    raise ValueError(f"{agent}: 输出连续 {retries + 1} 次不合法，最后一次错误：{last_error}")
+    raise ValueError(
+        f"{agent}: 输出连续 {retries + 1} 次不合法，最后一次错误：{last_error}"
+    )
 
 
 def chat_text(
@@ -641,9 +660,13 @@ def chat_messages(
     """多轮对话接口，返回 (thinking_text, cleaned_text)。"""
     cfg = get_runtime_config()
     model_name = cfg["model_name"]
-    sys_content = next((str(m.get("content", "")) for m in messages if m.get("role") == "system"), "")
+    sys_content = next(
+        (str(m.get("content", "")) for m in messages if m.get("role") == "system"), ""
+    )
     p_hash = _prefix_hash(sys_content)
-    prompt_tokens_est = _estimate_tokens("".join(str(m.get("content", "")) for m in messages))
+    prompt_tokens_est = _estimate_tokens(
+        "".join(str(m.get("content", "")) for m in messages)
+    )
     started = time.perf_counter()
     _emit_telemetry(
         "llm_call_start",
@@ -723,7 +746,7 @@ class _ThinkStreamSplitter:
             if idx != -1:
                 if idx > 0:
                     events.append((kind, self.buf[:idx]))
-                self.buf = self.buf[idx + len(tag):]
+                self.buf = self.buf[idx + len(tag) :]
                 self.in_think = not self.in_think
                 continue
             # 保留可能是标签前缀的尾部字符，等待下一个 chunk 到达
@@ -794,9 +817,13 @@ def chat_messages_stream(
     if not eff_base:
         return _fallback_blocking()
 
-    sys_content = next((str(m.get("content", "")) for m in messages if m.get("role") == "system"), "")
+    sys_content = next(
+        (str(m.get("content", "")) for m in messages if m.get("role") == "system"), ""
+    )
     p_hash = _prefix_hash(sys_content)
-    prompt_tokens_est = _estimate_tokens("".join(str(m.get("content", "")) for m in messages))
+    prompt_tokens_est = _estimate_tokens(
+        "".join(str(m.get("content", "")) for m in messages)
+    )
     started = time.perf_counter()
     headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
     if api_key:
@@ -838,7 +865,9 @@ def chat_messages_stream(
         if resp.status_code == 400:
             # 部分旧版/第三方 OpenAI 兼容端点不接受 stream_options，回退重试一次不带该字段。
             resp.close()
-            fallback_payload = {k: v for k, v in payload.items() if k != "stream_options"}
+            fallback_payload = {
+                k: v for k, v in payload.items() if k != "stream_options"
+            }
             resp = _http().post(
                 f"{eff_base}/chat/completions",
                 json=fallback_payload,
@@ -869,11 +898,15 @@ def chat_messages_stream(
             # 端点忽略 stream=True 并直接返回了标准 JSON 响应
             body = resp.json()
             real_usage = _normalize_usage(body.get("usage"))
-            msg = ((body.get("choices") or [{}])[0].get("message") or {})
-            raw_reasoning = str(msg.get("reasoning_content") or msg.get("thinking") or "")
+            msg = (body.get("choices") or [{}])[0].get("message") or {}
+            raw_reasoning = str(
+                msg.get("reasoning_content") or msg.get("thinking") or ""
+            )
             raw_content = str(msg.get("content") or "")
             t_in_content, cleaned = extract_think(raw_content)
-            think_text = "\n".join(p for p in (raw_reasoning.strip(), t_in_content.strip()) if p)
+            think_text = "\n".join(
+                p for p in (raw_reasoning.strip(), t_in_content.strip()) if p
+            )
             if think_text:
                 _emit_delta("thinking", think_text)
             if cleaned:

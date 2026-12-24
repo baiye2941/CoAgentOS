@@ -24,12 +24,16 @@ def compare(benchmark: dict, single: dict) -> dict:
         "parallel_vs_serial_speedup": benchmark["speedup"],
         "parallel_vs_serial_reduction_pct": benchmark["time_reduction_pct"],
         # 大于 1 表示多智能体并行比 single-agent 慢多少倍；它不隐瞒编排成本。
-        "multi_parallel_time_cost_vs_single": parallel_ms / single_ms if single_ms else 0,
+        "multi_parallel_time_cost_vs_single": parallel_ms / single_ms
+        if single_ms
+        else 0,
     }
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="对比 single-agent 与 multi-agent 结果")
+    parser = argparse.ArgumentParser(
+        description="对比 single-agent 与 multi-agent 结果"
+    )
     parser.add_argument("benchmark", help="benchmark_parallel.py 生成的 benchmark.json")
     parser.add_argument("single", help="run_single_agent.py 生成的 JSON")
     parser.add_argument("--out", help="可选 Markdown 输出路径")
@@ -40,7 +44,9 @@ def main() -> int:
         json.loads(Path(args.single).read_text(encoding="utf-8")),
     )
     cost = result["multi_parallel_time_cost_vs_single"]
-    relation = "single 更快" if cost > 1 else "multi 并行更快" if cost < 1 else "两者耗时相同"
+    relation = (
+        "single 更快" if cost > 1 else "multi 并行更快" if cost < 1 else "两者耗时相同"
+    )
     input_view = result["single_input_view"]
     if input_view == "anomalies":
         view_note = (

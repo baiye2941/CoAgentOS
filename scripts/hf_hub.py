@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
-"""Lightweight Hugging Face / HF-Mirror search and VRAM-fit inspector.
+"""Lightweight Hugging Face / HF-Mirror model search and VRAM-fit inspector.
 
-Uses only `requests` and the Python standard library (zero extra dependencies,
-never downloads weights). Designed for CoAgentOS Studio's local-deployment
-wizard and CLI preflight checks across constrained GPUs (e.g. RTX 3050 Ti 4GB,
-RTX 3050 8GB, RTX 4060 8GB, Tesla T4 16GB).
+Uses only `requests` and the standard library; never downloads weights.
 """
 
 from __future__ import annotations
@@ -12,7 +9,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
 from typing import Any
 from urllib.parse import quote
 
@@ -44,7 +40,9 @@ def _validate_repo_id(repo_id: str) -> str:
     return repo
 
 
-def _detect_quant_hint(repo_id: str, tags: list[str] | None = None, filenames: list[str] | None = None) -> str:
+def _detect_quant_hint(
+    repo_id: str, tags: list[str] | None = None, filenames: list[str] | None = None
+) -> str:
     """Infer a concise quantization label from repo name, tags, or filenames."""
     blob = " ".join([repo_id, *(tags or []), *(filenames or [])]).lower()
     if "gguf" in blob:
@@ -69,7 +67,9 @@ def _detect_quant_hint(repo_id: str, tags: list[str] | None = None, filenames: l
     return "BF16/FP16"
 
 
-def _detect_backend_hint(quant_hint: str, tags: list[str] | None = None, repo_id: str = "") -> str:
+def _detect_backend_hint(
+    quant_hint: str, tags: list[str] | None = None, repo_id: str = ""
+) -> str:
     """Recommend the best serving engine from quantization format and tags."""
     q = quant_hint.lower()
     tag_set = {str(t).lower() for t in (tags or [])}
@@ -80,10 +80,17 @@ def _detect_backend_hint(quant_hint: str, tags: list[str] | None = None, repo_id
     return "vllm"
 
 
-def _suggest_flags(quant_hint: str, backend: str, repo_id: str, config: dict[str, Any] | None = None) -> list[str]:
+def _suggest_flags(
+    quant_hint: str, backend: str, repo_id: str, config: dict[str, Any] | None = None
+) -> list[str]:
     """Produce concise engine flags for a given inspected repo."""
     if backend in ("ollama", "llamacpp"):
-        return ["-ngl 99", "--ctx-size 4096", "--cache-type-k q8_0", "--cache-type-v q8_0"]
+        return [
+            "-ngl 99",
+            "--ctx-size 4096",
+            "--cache-type-k q8_0",
+            "--cache-type-v q8_0",
+        ]
     flags: list[str] = []
     qc = (config or {}).get("quantization_config") or {}
     qm = str(qc.get("quant_method") or "").lower()
@@ -95,7 +102,10 @@ def _suggest_flags(quant_hint: str, backend: str, repo_id: str, config: dict[str
     elif qm == "gptq" or "gptq" in ql:
         flags.append("--quantization gptq")
     archs = [str(a).lower() for a in ((config or {}).get("architectures") or [])]
-    if any("conditionalgeneration" in a or "vl" in a for a in archs) or "qwen3.5" in repo_id.lower():
+    if (
+        any("conditionalgeneration" in a or "vl" in a for a in archs)
+        or "qwen3.5" in repo_id.lower()
+    ):
         flags.append("--language-model-only")
     flags.append("--enable-prefix-caching")
     return flags
@@ -126,11 +136,23 @@ def search_hf_models(
     try:
         src_key, endpoint = _resolve_endpoint(source)
     except ValueError as exc:
-        return {"source": source, "query": query, "count": 0, "models": [], "error": str(exc)}
+        return {
+            "source": source,
+            "query": query,
+            "count": 0,
+            "models": [],
+            "error": str(exc),
+        }
 
     q = _SAFE_QUERY_RE.sub("", (query or "").strip())[:120]
     if not q:
-        return {"source": src_key, "query": "", "count": 0, "models": [], "error": "搜索关键词不能为空"}
+        return {
+            "source": src_key,
+            "query": "",
+            "count": 0,
+            "models": [],
+            "error": "搜索关键词不能为空",
+        }
 
     capped_limit = max(1, min(int(limit or 12), 30))
     params: dict[str, Any] = {
@@ -146,11 +168,22 @@ def search_hf_models(
     url = f"{endpoint}/api/models"
 
     try:
-        resp = requests.get(url, params=params, headers=headers, timeout=min(float(timeout), _DEFAULT_TIMEOUT))
+        resp = requests.get(
+            url,
+            params=params,
+            headers=headers,
+            timeout=min(float(timeout), _DEFAULT_TIMEOUT),
+        )
         resp.raise_for_status()
         payload = resp.json()
         if not isinstance(payload, list):
-            return {"source": src_key, "query": q, "count": 0, "models": [], "error": "接口返回格式异常"}
+            return {
+                "source": src_key,
+                "query": q,
+                "count": 0,
+                "models": [],
+                "error": "接口返回格式异常",
+            }
     except Exception as exc:
         return {
             "source": src_key,
@@ -201,7 +234,13 @@ def inspect_hf_repo(
         src_key, endpoint = _resolve_endpoint(source)
         repo = _validate_repo_id(repo_id)
     except ValueError as exc:
-        return {"ok": False, "repo_id": repo_id, "source": source, "error": str(exc), "fit": "unknown"}
+        return {
+            "ok": False,
+            "repo_id": repo_id,
+            "source": source,
+            "error": str(exc),
+            "fit": "unknown",
+        }
 
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     req_timeout = min(float(timeout), _DEFAULT_TIMEOUT)
@@ -221,7 +260,9 @@ def inspect_hf_repo(
                 meta = data
                 for sib in data.get("siblings") or []:
                     fname = str(sib.get("rfilename") or "")
-                    size = int(sib.get("size") or (sib.get("lfs") or {}).get("size") or 0)
+                    size = int(
+                        sib.get("size") or (sib.get("lfs") or {}).get("size") or 0
+                    )
                     if fname:
                         files.append({"path": fname, "size": size})
         elif r_meta.status_code in (401, 403):
@@ -283,7 +324,7 @@ def inspect_hf_repo(
         if q4:
             weight_bytes = q4[0]["size"]
         else:
-            sized = sorted((f["size"] for f in gguf_files if f["size"] > 0))
+            sized = sorted(f["size"] for f in gguf_files if f["size"] > 0)
             weight_bytes = sized[len(sized) // 2] if sized else 0
     else:
         weight_bytes = sum(f["size"] for f in weight_files)
@@ -322,7 +363,11 @@ def inspect_hf_repo(
     min_vram_gb = round(size_gb * 1.2 + kv_headroom, 1) if size_gb > 0 else 0.0
     fit = _compute_fit(min_vram_gb, float(vram_gb or 0.0))
     if fit == "too_large" and recommended_backend == "vllm":
-        recommended_backend = "cloud" if float(vram_gb or 0.0) >= 4.0 and min_vram_gb > float(vram_gb) * 1.35 else "ollama"
+        recommended_backend = (
+            "cloud"
+            if float(vram_gb or 0.0) >= 4.0 and min_vram_gb > float(vram_gb) * 1.35
+            else "ollama"
+        )
 
     return {
         "ok": True,
@@ -338,31 +383,46 @@ def inspect_hf_repo(
         "min_vram_gb": min_vram_gb,
         "target_vram_gb": round(float(vram_gb or 0.0), 1),
         "fit": fit,
-        "suggested_flags": _suggest_flags(quant_hint, recommended_backend, repo, config_json),
+        "suggested_flags": _suggest_flags(
+            quant_hint, recommended_backend, repo, config_json
+        ),
         "url": f"https://huggingface.co/{repo}",
         "mirror_url": f"https://hf-mirror.com/{repo}",
-        "multi_gguf_note": "检测到多个 GGUF 文件，已按 Q4_K_M / 中位文件估算显存" if len(gguf_files) > 1 else "",
+        "multi_gguf_note": "检测到多个 GGUF 文件，已按 Q4_K_M / 中位文件估算显存"
+        if len(gguf_files) > 1
+        else "",
     }
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="CoAgentOS Hugging Face / HF-Mirror 模型搜索与显存预检")
+    parser = argparse.ArgumentParser(
+        description="CoAgentOS Hugging Face / HF-Mirror 模型搜索与显存预检"
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_search = sub.add_parser("search", help="搜索模型")
     p_search.add_argument("query", help="搜索关键词")
-    p_search.add_argument("--source", choices=["huggingface", "hf-mirror"], default="hf-mirror")
+    p_search.add_argument(
+        "--source", choices=["huggingface", "hf-mirror"], default="hf-mirror"
+    )
     p_search.add_argument("--limit", type=int, default=12)
     p_search.add_argument("--pipeline-tag", default="text-generation")
 
     p_inspect = sub.add_parser("inspect", help="预检单个仓库大小与显存匹配")
     p_inspect.add_argument("repo_id", help="org/name 仓库名")
-    p_inspect.add_argument("--source", choices=["huggingface", "hf-mirror"], default="hf-mirror")
+    p_inspect.add_argument(
+        "--source", choices=["huggingface", "hf-mirror"], default="hf-mirror"
+    )
     p_inspect.add_argument("--vram-gb", type=float, default=0.0)
 
     args = parser.parse_args()
     if args.cmd == "search":
-        res = search_hf_models(args.query, source=args.source, limit=args.limit, pipeline_tag=args.pipeline_tag)
+        res = search_hf_models(
+            args.query,
+            source=args.source,
+            limit=args.limit,
+            pipeline_tag=args.pipeline_tag,
+        )
     else:
         res = inspect_hf_repo(args.repo_id, source=args.source, vram_gb=args.vram_gb)
     print(json.dumps(res, ensure_ascii=False, indent=2))

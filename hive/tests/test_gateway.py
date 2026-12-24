@@ -12,7 +12,6 @@ import urllib.error
 import urllib.request
 
 import pytest
-
 from hive.bench.mock_server import MockConfig, create_server
 from hive.gateway.config import GatewayConfig
 from hive.gateway.metrics_cache import MetricsCache
@@ -159,9 +158,7 @@ def test_reject_when_inflight_full(upstream):
 
 def test_priority_reserved_slots():
     """batch 配额满时，interactive 仍能拿到保留槽位。"""
-    slow_upstream, _ = create_server(
-        port=0, config=MockConfig(tokens=8, delay_ms=50.0)
-    )
+    slow_upstream, _ = create_server(port=0, config=MockConfig(tokens=8, delay_ms=50.0))
     server = _gateway(
         slow_upstream,
         _admission(
@@ -266,6 +263,7 @@ def test_metrics_cache_falls_back_without_url():
 
 def test_metrics_cache_records_fetch_errors():
     """抓取失败时保留 fallback，并记录错误，不让准入误判为 0 块。"""
+
     def bad_fetch() -> dict:
         raise RuntimeError("metrics down")
 
@@ -316,9 +314,7 @@ def test_queue_mode_waits_instead_of_rejecting(upstream):
 
         def call() -> None:
             barrier.wait()
-            results.append(
-                _post(server, _payload(), {"X-Hive-Deadline-Ms": "5000"})
-            )
+            results.append(_post(server, _payload(), {"X-Hive-Deadline-Ms": "5000"}))
 
         threads = [threading.Thread(target=call) for _ in range(2)]
         for thread in threads:
@@ -339,9 +335,7 @@ def test_queue_mode_waits_instead_of_rejecting(upstream):
 
 def test_client_disconnect_cancels_queued_request():
     """排队中的客户端断开后，网关要取消请求并归还名额。"""
-    slow_upstream, _ = create_server(
-        port=0, config=MockConfig(tokens=8, delay_ms=50.0)
-    )
+    slow_upstream, _ = create_server(port=0, config=MockConfig(tokens=8, delay_ms=50.0))
     config = GatewayConfig(
         upstream_base_url=_base_url(slow_upstream),
         upstream_timeout_s=5.0,
@@ -377,7 +371,7 @@ def test_client_disconnect_cancels_queued_request():
             f"Content-Length: {len(body)}\r\n"
             f"X-Hive-Deadline-Ms: 5000\r\n"
             f"Connection: close\r\n\r\n"
-        ).encode("utf-8") + body
+        ).encode() + body
 
         client = socket.create_connection((host, port), timeout=2)
         client.sendall(raw)

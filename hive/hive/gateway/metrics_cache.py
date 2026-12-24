@@ -20,8 +20,7 @@ from __future__ import annotations
 
 # threading：后台刷新线程；time：TTL 判断和等待。
 import threading
-import time
-from typing import Callable
+from collections.abc import Callable
 
 # scrape_metrics：复用压测器那边的 Prometheus 解析，避免两套解析逻辑。
 from hive.bench.metrics import scrape_metrics

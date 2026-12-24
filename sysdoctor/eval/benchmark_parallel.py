@@ -2,7 +2,6 @@
 """正式测量多智能体串行/并行总时间，写入完整实验溯源信息并输出可复查摘要。"""
 
 import argparse
-from datetime import datetime, timezone
 import json
 import math
 import os
@@ -11,13 +10,14 @@ import shlex
 import statistics
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
-from verify_correctness import audit, audit_warnings
 from sysdoctor_core.trace2mermaid import render_file
 from sysdoctor_core.trace2svg import render_file as render_svg_file
 from sysdoctor_core.trace_compare_svg import render_file as render_compare_file
 from sysdoctor_core.trace_eval import load_trace, select_run
+from verify_correctness import audit, audit_warnings
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
@@ -35,7 +35,9 @@ def repo_path(path: str | Path) -> str:
 def _run_probe_cmd(cmd: list[str], timeout: float = 5.0) -> str:
     """安全采集环境元数据命令输出；失败时返回空串，绝不编造环境字段。"""
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout, check=False
+        )
         return proc.stdout.strip() if proc.returncode == 0 else ""
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -121,7 +123,11 @@ def collect_provenance(args: argparse.Namespace) -> dict:
     git_sha = _run_probe_cmd(["git", "-C", str(REPO), "rev-parse", "HEAD"])
     dirty_out = _run_probe_cmd(["git", "-C", str(REPO), "status", "--porcelain"])
     gpu = _run_probe_cmd(
-        ["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"]
+        [
+            "nvidia-smi",
+            "--query-gpu=name,memory.total,driver_version",
+            "--format=csv,noheader",
+        ]
     )
     vllm_version = args.vllm_version or os.environ.get("VLLM_VERSION", "")
     if not vllm_version:
@@ -140,7 +146,8 @@ def collect_provenance(args: argparse.Namespace) -> dict:
         "SD_PLANNER_LLM": os.environ.get("SD_PLANNER_LLM", "0"),
         "SD_STRICT_JSON": os.environ.get("SD_STRICT_JSON", "0"),
         "SD_DIAG_SC": os.environ.get("SD_DIAG_SC", "0"),
-        "prefix_cache": args.prefix_cache or os.environ.get("SD_PREFIX_CACHE", "unknown"),
+        "prefix_cache": args.prefix_cache
+        or os.environ.get("SD_PREFIX_CACHE", "unknown"),
         "warmup_runs": args.warmup,
     }
 
@@ -167,10 +174,17 @@ def mann_whitney_u_pvalue(xs: list[float], ys: list[float]) -> dict:
     """
     n1, n2 = len(xs), len(ys)
     if n1 == 0 or n2 == 0:
-        return {"u_stat": 0.0, "z_score": 0.0, "p_value": 1.0, "method": "insufficient_samples"}
+        return {
+            "u_stat": 0.0,
+            "z_score": 0.0,
+            "p_value": 1.0,
+            "method": "insufficient_samples",
+        }
 
     # 合并排序并分配平均秩（average rank for ties）。
-    combined = sorted([(v, 0) for v in xs] + [(v, 1) for v in ys], key=lambda pair: pair[0])
+    combined = sorted(
+        [(v, 0) for v in xs] + [(v, 1) for v in ys], key=lambda pair: pair[0]
+    )
     ranks_x = 0.0
     tie_correction = 0.0
     total_n = n1 + n2
@@ -193,8 +207,15 @@ def mann_whitney_u_pvalue(xs: list[float], ys: list[float]) -> dict:
     u_stat = min(u1, u2)
     mean_u = n1 * n2 / 2.0
     if total_n <= 1:
-        return {"u_stat": u_stat, "z_score": 0.0, "p_value": 1.0, "method": "degenerate_ties"}
-    var_u = (n1 * n2 / 12.0) * (total_n + 1.0 - tie_correction / (total_n * (total_n - 1.0)))
+        return {
+            "u_stat": u_stat,
+            "z_score": 0.0,
+            "p_value": 1.0,
+            "method": "degenerate_ties",
+        }
+    var_u = (n1 * n2 / 12.0) * (
+        total_n + 1.0 - tie_correction / (total_n * (total_n - 1.0))
+    )
     if var_u <= 0.0:
         return {"u_stat": u_stat, "z_score": 0.0, "p_value": 1.0, "method": "all_tied"}
 
@@ -240,7 +261,9 @@ def bootstrap_reduction_ci95(
     }
 
 
-def build_schedule(repeat: int, *, interleaved: bool = False) -> list[tuple[str, int, int]]:
+def build_schedule(
+    repeat: int, *, interleaved: bool = False
+) -> list[tuple[str, int, int]]:
     """生成实验执行顺序 `(mode, parallel, index)`。
 
     - 默认顺序：每轮 `serial -> parallel`（兼容既有归档）；
@@ -260,9 +283,18 @@ def build_schedule(repeat: int, *, interleaved: bool = False) -> list[tuple[str,
 
 def cold_warm_breakdown(rows: list[dict]) -> dict:
     """拆分首轮（cold，index==1）与后续稳态轮次（warm，index>=2）的均值与加速比。"""
+
     def _pair_summary(subset: list[dict]) -> dict | None:
-        s_vals = [r["duration_ms"] for r in subset if r["mode"] == "serial" and r["status"] == "ok"]
-        p_vals = [r["duration_ms"] for r in subset if r["mode"] == "parallel" and r["status"] == "ok"]
+        s_vals = [
+            r["duration_ms"]
+            for r in subset
+            if r["mode"] == "serial" and r["status"] == "ok"
+        ]
+        p_vals = [
+            r["duration_ms"]
+            for r in subset
+            if r["mode"] == "parallel" and r["status"] == "ok"
+        ]
         if not s_vals or not p_vals:
             return None
         s_mean = statistics.mean(s_vals)
@@ -273,7 +305,9 @@ def cold_warm_breakdown(rows: list[dict]) -> dict:
             "serial_mean_ms": round(s_mean, 2),
             "parallel_mean_ms": round(p_mean, 2),
             "speedup": round(s_mean / p_mean, 4) if p_mean > 0 else 0.0,
-            "time_reduction_pct": round((s_mean - p_mean) / s_mean * 100.0, 2) if s_mean > 0 else 0.0,
+            "time_reduction_pct": round((s_mean - p_mean) / s_mean * 100.0, 2)
+            if s_mean > 0
+            else 0.0,
         }
 
     cold = _pair_summary([r for r in rows if r.get("index") == 1])
@@ -327,12 +361,20 @@ def one_run(
     ]
     if log_since:
         cmd.extend(["--log-since", log_since])
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 30, check=False, env=env)
+    proc = subprocess.run(
+        cmd, capture_output=True, text=True, timeout=timeout + 30, check=False, env=env
+    )
     try:
         result = json.loads(proc.stdout)
     except json.JSONDecodeError:
-        result = {"status": "failed", "error": (proc.stderr or proc.stdout)[-500:], "metrics": {}}
-    stem.with_suffix(".result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+        result = {
+            "status": "failed",
+            "error": (proc.stderr or proc.stdout)[-500:],
+            "metrics": {},
+        }
+    stem.with_suffix(".result.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
     metrics = result.get("metrics") or {}
     board_path = result.get("board_path", "")
@@ -354,7 +396,12 @@ def one_run(
     trace_md = ""
     trace_svg = ""
     viz_errors: list[str] = []
-    trace_prov = {"stage_modes": {}, "llm_calls": 0, "tokens_real": None, "tokens_est": {"prompt": 0, "completion": 0}}
+    trace_prov = {
+        "stage_modes": {},
+        "llm_calls": 0,
+        "tokens_real": None,
+        "tokens_est": {"prompt": 0, "completion": 0},
+    }
     if result.get("trace") and Path(result["trace"]).exists():
         trace_prov = _extract_trace_provenance(Path(result["trace"]))
         # 读证据的人最需要直接“看见并行波次”。Mermaid 适合源码阅读，
@@ -362,14 +409,22 @@ def one_run(
         candidate_md = f"{stem}.trace.md"
         candidate_svg = f"{stem}.trace.svg"
         try:
-            render_file(result["trace"], candidate_md, title=f"{mode.capitalize()} run {index} task timeline")
+            render_file(
+                result["trace"],
+                candidate_md,
+                title=f"{mode.capitalize()} run {index} task timeline",
+            )
             trace_md = candidate_md
         except Exception as exc:
             err = f"trace_md render failed ({mode}{index}): {exc}"
             viz_errors.append(err)
             print(f"[WARN] {err}", file=sys.stderr)
         try:
-            render_svg_file(result["trace"], candidate_svg, title=f"{mode.capitalize()} run {index} execution timeline")
+            render_svg_file(
+                result["trace"],
+                candidate_svg,
+                title=f"{mode.capitalize()} run {index} execution timeline",
+            )
             trace_svg = candidate_svg
         except Exception as exc:
             err = f"trace_svg render failed ({mode}{index}): {exc}"
@@ -407,18 +462,47 @@ def one_run(
 def main() -> int:
     parser = argparse.ArgumentParser(description="SysDoctor 串行/并行正式计时")
     parser.add_argument("question", help="同一个复杂故障问题；两轮输入必须一致")
-    parser.add_argument("--repeat", type=int, default=3, help="每种模式重复次数，默认 3")
-    parser.add_argument("--warmup", type=int, default=1, help="正式计时前每种模式的预热轮数，默认 1")
-    parser.add_argument("--interleaved", action="store_true", help="启用 S-P / P-S 镜像交替（ABBA）以消除顺序与预热偏差")
-    parser.add_argument("--out-dir", default="runs/sysdoctor-bench", help="trace/board/summary 输出目录")
+    parser.add_argument(
+        "--repeat", type=int, default=3, help="每种模式重复次数，默认 3"
+    )
+    parser.add_argument(
+        "--warmup", type=int, default=1, help="正式计时前每种模式的预热轮数，默认 1"
+    )
+    parser.add_argument(
+        "--interleaved",
+        action="store_true",
+        help="启用 S-P / P-S 镜像交替（ABBA）以消除顺序与预热偏差",
+    )
+    parser.add_argument(
+        "--out-dir", default="runs/sysdoctor-bench", help="trace/board/summary 输出目录"
+    )
     parser.add_argument("--timeout", type=float, default=180.0, help="单轮消息超时秒数")
-    parser.add_argument("--expect", action="append", default=[], help="正确性必须覆盖的 finding 引用，可重复传入")
-    parser.add_argument("--log-since", default="", help="日志采集窗口，如 10m/2h；默认沿用 sysprobe")
-    parser.add_argument("--model", default="", help="写入溯源头的模型名（默认读 LLM_MODEL）")
-    parser.add_argument("--vllm-version", default="", help="写入溯源头的 vLLM 版本（默认自动探测）")
-    parser.add_argument("--prefix-cache", default="", help="prefix caching 状态说明（如 enabled/disabled/unknown）")
-    parser.add_argument("--allow-partial", action="store_true", help="允许 partial=True 报告通过审计")
-    parser.add_argument("--strict-precision", action="store_true", help="将无关/多余根因升级为审计失败")
+    parser.add_argument(
+        "--expect",
+        action="append",
+        default=[],
+        help="正确性必须覆盖的 finding 引用，可重复传入",
+    )
+    parser.add_argument(
+        "--log-since", default="", help="日志采集窗口，如 10m/2h；默认沿用 sysprobe"
+    )
+    parser.add_argument(
+        "--model", default="", help="写入溯源头的模型名（默认读 LLM_MODEL）"
+    )
+    parser.add_argument(
+        "--vllm-version", default="", help="写入溯源头的 vLLM 版本（默认自动探测）"
+    )
+    parser.add_argument(
+        "--prefix-cache",
+        default="",
+        help="prefix caching 状态说明（如 enabled/disabled/unknown）",
+    )
+    parser.add_argument(
+        "--allow-partial", action="store_true", help="允许 partial=True 报告通过审计"
+    )
+    parser.add_argument(
+        "--strict-precision", action="store_true", help="将无关/多余根因升级为审计失败"
+    )
     parser.add_argument(
         "--replay",
         default=os.environ.get("SYSPROBE_REPLAY", ""),
@@ -454,7 +538,9 @@ def main() -> int:
                     allow_partial=args.allow_partial,
                     strict_precision=args.strict_precision,
                 )
-                print(f"warmup-{mode}{index}: {w_row['status']} {w_row['duration_ms'] / 1000:.2f}s")
+                print(
+                    f"warmup-{mode}{index}: {w_row['status']} {w_row['duration_ms'] / 1000:.2f}s"
+                )
 
     rows = []
     schedule = build_schedule(args.repeat, interleaved=args.interleaved)
@@ -474,10 +560,16 @@ def main() -> int:
                 strict_precision=args.strict_precision,
             )
         )
-        print(f"{mode}{index}: {rows[-1]['status']} {rows[-1]['duration_ms'] / 1000:.2f}s")
+        print(
+            f"{mode}{index}: {rows[-1]['status']} {rows[-1]['duration_ms'] / 1000:.2f}s"
+        )
 
     grouped = {
-        mode: [row["duration_ms"] for row in rows if row["mode"] == mode and row["status"] == "ok"]
+        mode: [
+            row["duration_ms"]
+            for row in rows
+            if row["mode"] == mode and row["status"] == "ok"
+        ]
         for mode in ("serial", "parallel")
     }
     all_runs_ok = (
@@ -495,8 +587,12 @@ def main() -> int:
             seen = stage_modes_agg.setdefault(stage, [])
             if val not in seen:
                 seen.append(val)
-    real_rows = [row["tokens_real"] for row in rows if row.get("tokens_real") is not None]
-    provenance["stage_modes"] = {k: (v[0] if len(v) == 1 else v) for k, v in stage_modes_agg.items()}
+    real_rows = [
+        row["tokens_real"] for row in rows if row.get("tokens_real") is not None
+    ]
+    provenance["stage_modes"] = {
+        k: (v[0] if len(v) == 1 else v) for k, v in stage_modes_agg.items()
+    }
     provenance["tokens_real_total"] = (
         {
             "prompt": sum(item["prompt"] for item in real_rows),
@@ -508,15 +604,21 @@ def main() -> int:
     )
     provenance["tokens_est_total"] = {
         "prompt": sum((row.get("tokens_est") or {}).get("prompt", 0) for row in rows),
-        "completion": sum((row.get("tokens_est") or {}).get("completion", 0) for row in rows),
+        "completion": sum(
+            (row.get("tokens_est") or {}).get("completion", 0) for row in rows
+        ),
     }
 
     command_parts = [
         shlex.quote(args.question),
-        "--repeat", str(args.repeat),
-        "--warmup", str(args.warmup),
-        "--out-dir", shlex.quote(str(args.out_dir)),
-        "--timeout", str(args.timeout),
+        "--repeat",
+        str(args.repeat),
+        "--warmup",
+        str(args.warmup),
+        "--out-dir",
+        shlex.quote(str(args.out_dir)),
+        "--timeout",
+        str(args.timeout),
     ]
     if args.interleaved:
         command_parts.append("--interleaved")
@@ -526,7 +628,9 @@ def main() -> int:
         command_parts += ["--replay", shlex.quote(repo_path(replay))]
     for expected in args.expect:
         command_parts += ["--expect", shlex.quote(expected)]
-    command = "uv run python sysdoctor/eval/benchmark_parallel.py " + " ".join(command_parts)
+    command = "uv run python sysdoctor/eval/benchmark_parallel.py " + " ".join(
+        command_parts
+    )
 
     viz_errors = [err for row in rows for err in (row.get("viz_errors") or [])]
     summary = {
@@ -549,9 +653,13 @@ def main() -> int:
         # 让摘要反映最差一轮，而不是被最好的一轮抬高。
         summary["collaboration"] = {
             "agent_type_count": min(row["agent_type_count"] for row in structural),
-            "interaction_pair_count": min(row["interaction_pair_count"] for row in structural),
+            "interaction_pair_count": min(
+                row["interaction_pair_count"] for row in structural
+            ),
             "assignment_count": min(row["assignment_count"] for row in structural),
-            "dependency_violation_count": max(row["dependency_violation_count"] for row in structural),
+            "dependency_violation_count": max(
+                row["dependency_violation_count"] for row in structural
+            ),
             "control_msgs": min(row.get("control_msgs", 0) for row in structural),
             "semantic_msgs": min(row.get("semantic_msgs", 0) for row in structural),
         }
@@ -586,8 +694,12 @@ def main() -> int:
                 "parallel_stats": parallel_stats,
                 "speedup": serial / parallel,
                 "paired_speedups": paired_speedups,
-                "paired_speedup_mean": statistics.mean(paired_speedups) if paired_speedups else 0.0,
-                "paired_speedup_median": statistics.median(paired_speedups) if paired_speedups else 0.0,
+                "paired_speedup_mean": statistics.mean(paired_speedups)
+                if paired_speedups
+                else 0.0,
+                "paired_speedup_median": statistics.median(paired_speedups)
+                if paired_speedups
+                else 0.0,
                 "time_reduction_pct": reduction,
                 "reduction_ci95_pct": ci95,
                 "mann_whitney_u": mwu,
@@ -599,8 +711,12 @@ def main() -> int:
     # 单独看一条并行 trace 只能证明“发生了重叠”，把串/并行放到同一坐标轴才能
     # 直观看出节省时间来自哪里。图仍由 trace 机械生成，不手工补画。
     if "speedup" in summary:
-        serial_trace = next((row for row in rows if row["mode"] == "serial" and row["trace"]), None)
-        parallel_trace = next((row for row in rows if row["mode"] == "parallel" and row["trace"]), None)
+        serial_trace = next(
+            (row for row in rows if row["mode"] == "serial" and row["trace"]), None
+        )
+        parallel_trace = next(
+            (row for row in rows if row["mode"] == "parallel" and row["trace"]), None
+        )
         if serial_trace and parallel_trace:
             try:
                 render_compare_file(
@@ -609,8 +725,8 @@ def main() -> int:
                     compare_path,
                     subtitle=(
                         "DAG task intervals from the same fixed Linux evidence replay"
-                        if replay else
-                        "DAG task intervals from live sysprobe evidence"
+                        if replay
+                        else "DAG task intervals from live sysprobe evidence"
                     ),
                     summary=(
                         f"Mean over {args.repeat} paired runs: serial {summary['serial_mean_ms'] / 1000:.2f} s · "
@@ -625,7 +741,9 @@ def main() -> int:
                 summary["viz_errors"] = viz_errors
                 print(f"[WARN] {err}", file=sys.stderr)
 
-    (out_dir / "benchmark.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out_dir / "benchmark.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     lines = [
         "# SysDoctor 串行/并行测量",
         "",
@@ -633,13 +751,17 @@ def main() -> int:
         f"- 版本：`{provenance['git_sha']}`（dirty={provenance['dirty']}），模型：`{provenance['model']}`，GPU：`{provenance['gpu']}`，vLLM：`{provenance['vllm_version']}`",
         f"- 环境变量：`SD_NO_THINK={provenance['SD_NO_THINK']}`，`SD_PLANNER_LLM={provenance['SD_PLANNER_LLM']}`，`SD_STRICT_JSON={provenance['SD_STRICT_JSON']}`，`SD_DIAG_SC={provenance['SD_DIAG_SC']}`，prefix_cache=`{provenance['prefix_cache']}`",
         f"- 问题：{args.question}",
-        f"- 证据模式：{summary['evidence_mode']}" + (f"（`{repo_path(replay)}`）" if replay else "（实时探针）") + (f"，日志窗口 `{args.log_since}`" if args.log_since else ""),
+        f"- 证据模式：{summary['evidence_mode']}"
+        + (f"（`{repo_path(replay)}`）" if replay else "（实时探针）")
+        + (f"，日志窗口 `{args.log_since}`" if args.log_since else ""),
         f"- 预热轮数：每种模式 {args.warmup} 轮",
         f"- 成功轮次：serial {summary['ok']['serial']}/{args.repeat}，parallel {summary['ok']['parallel']}/{args.repeat}",
         f"- 正确轮次：{correct_count}/{len(rows)}（正确率 {correct_rate:.0%}）",
     ]
     if provenance.get("stage_modes"):
-        lines.append(f"- 各阶段模式：`{json.dumps(provenance['stage_modes'], ensure_ascii=False)}`")
+        lines.append(
+            f"- 各阶段模式：`{json.dumps(provenance['stage_modes'], ensure_ascii=False)}`"
+        )
     if provenance.get("tokens_real_total") is not None:
         lines.append(f"- 真实 Token 总计：`{provenance['tokens_real_total']}`")
     if summary.get("collaboration"):
@@ -666,15 +788,25 @@ def main() -> int:
         cw = summary.get("cold_warm") or {}
         if cw.get("cold"):
             c = cw["cold"]
-            lines.append(f"- Cold 首轮：serial {c['serial_mean_ms'] / 1000:.2f}s / parallel {c['parallel_mean_ms'] / 1000:.2f}s，{c['speedup']:.2f}x（减少 {c['time_reduction_pct']:.1f}%）")
+            lines.append(
+                f"- Cold 首轮：serial {c['serial_mean_ms'] / 1000:.2f}s / parallel {c['parallel_mean_ms'] / 1000:.2f}s，{c['speedup']:.2f}x（减少 {c['time_reduction_pct']:.1f}%）"
+            )
         if cw.get("warm"):
             w = cw["warm"]
-            lines.append(f"- Warm 稳态：serial {w['serial_mean_ms'] / 1000:.2f}s / parallel {w['parallel_mean_ms'] / 1000:.2f}s，{w['speedup']:.2f}x（减少 {w['time_reduction_pct']:.1f}%）")
+            lines.append(
+                f"- Warm 稳态：serial {w['serial_mean_ms'] / 1000:.2f}s / parallel {w['parallel_mean_ms'] / 1000:.2f}s，{w['speedup']:.2f}x（减少 {w['time_reduction_pct']:.1f}%）"
+            )
         if summary.get("comparison_svg"):
             lines.append(f"- 对比图：`{summary['comparison_svg']}`")
     if viz_errors:
-        lines.append(f"- 可视化告警：{len(viz_errors)} 条（详见 benchmark.json 的 `viz_errors`）")
-    lines += ["", "| mode | run | status | correct | duration_s | peak_parallel | trace | visualization | svg |", "|---|---:|---|---|---:|---:|---|---|---|"]
+        lines.append(
+            f"- 可视化告警：{len(viz_errors)} 条（详见 benchmark.json 的 `viz_errors`）"
+        )
+    lines += [
+        "",
+        "| mode | run | status | correct | duration_s | peak_parallel | trace | visualization | svg |",
+        "|---|---:|---|---|---:|---:|---|---|---|",
+    ]
     lines += [
         f"| {row['mode']} | {row['index']} | {row['status']} | {row['correct']} | {row['duration_ms'] / 1000:.2f} | {row['peak_parallel']} | `{row['trace']}` | `{row.get('trace_md', '')}` | `{row.get('trace_svg', '')}` |"
         for row in rows
@@ -682,7 +814,13 @@ def main() -> int:
     lines += ["", "## 复现命令", "", "```bash", command, "```"]
     (out_dir / "benchmark.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    print(json.dumps({key: value for key, value in summary.items() if key != "runs"}, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {key: value for key, value in summary.items() if key != "runs"},
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
     passed = bool(summary.get("meets_20pct")) and correct_rate == 1.0 and all_runs_ok
     return 0 if passed else 1
 

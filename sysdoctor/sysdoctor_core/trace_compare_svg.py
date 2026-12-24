@@ -23,7 +23,15 @@ MUTED = "#667085"
 GRID = "#D7DCE3"
 ROW_ALT = "#F7F8FA"
 WAVE = "#EAF1F8"
-TASK_ORDER = ("t_resource", "t_disk", "t_network", "t_log", "t_diag", "t_review", "t_report")
+TASK_ORDER = (
+    "t_resource",
+    "t_disk",
+    "t_network",
+    "t_log",
+    "t_diag",
+    "t_review",
+    "t_report",
+)
 ANALYSIS = {"t_resource", "t_disk", "t_network", "t_log"}
 
 
@@ -32,7 +40,10 @@ def normalize(rows: list[tuple[str, float, float]]) -> dict[str, tuple[float, fl
     if not rows:
         return {}
     start = min(begin for _, begin, _ in rows)
-    return {task: ((begin - start) * 1000, (end - start) * 1000) for task, begin, end in rows}
+    return {
+        task: ((begin - start) * 1000, (end - start) * 1000)
+        for task, begin, end in rows
+    }
 
 
 def render(
@@ -58,7 +69,11 @@ def render(
     xmax = max(serial_total, parallel_total, 1.0)
     raw_step = xmax / 5
     magnitude = 10 ** int(math.floor(math.log10(raw_step)))
-    nice_step = next(multiple * magnitude for multiple in (1, 2, 2.5, 5, 10) if multiple * magnitude >= raw_step)
+    nice_step = next(
+        multiple * magnitude
+        for multiple in (1, 2, 2.5, 5, 10)
+        if multiple * magnitude >= raw_step
+    )
     axis_max = nice_step * int(math.ceil(xmax / nice_step))
     ticks = [step * nice_step for step in range(round(axis_max / nice_step) + 1)]
     plot_w = WIDTH - LEFT - RIGHT
@@ -77,13 +92,20 @@ def render(
     ]
 
     # 图例只解释阶段颜色，不重复任务名；分析波次共享同一蓝色是因为它们属于同一阶段。
-    legend = [("Analysis", PALETTE["t_resource"]), ("Diagnosis", PALETTE["t_diag"]), ("Review", PALETTE["t_review"]), ("Report", PALETTE["t_report"])]
+    legend = [
+        ("Analysis", PALETTE["t_resource"]),
+        ("Diagnosis", PALETTE["t_diag"]),
+        ("Review", PALETTE["t_review"]),
+        ("Report", PALETTE["t_report"]),
+    ]
     lx = WIDTH - 392
     for label, color in legend:
-        parts.extend([
-            f'<rect x="{lx}" y="22" width="10" height="10" rx="2" fill="{color}"/>',
-            f'<text x="{lx + 15}" y="31" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="{MUTED}">{label}</text>',
-        ])
+        parts.extend(
+            [
+                f'<rect x="{lx}" y="22" width="10" height="10" rx="2" fill="{color}"/>',
+                f'<text x="{lx + 15}" y="31" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="{MUTED}">{label}</text>',
+            ]
+        )
         lx += 92 if label != "Diagnosis" else 98
 
     # 共享网格先画，两个面板都沿同一条时间轴读数。
@@ -91,19 +113,30 @@ def render(
     grid_bottom = HEADER + panel_h * 2 + PANEL_GAP - 8
     for tick in ticks:
         gx = LEFT + tick * scale
-        parts.extend([
-            f'<line x1="{gx:.1f}" y1="{grid_top}" x2="{gx:.1f}" y2="{grid_bottom}" stroke="{GRID}" stroke-width="1"/>',
-            f'<text x="{gx:.1f}" y="{grid_bottom + 24}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="{MUTED}">{tick:.0f}</text>',
-        ])
+        parts.extend(
+            [
+                f'<line x1="{gx:.1f}" y1="{grid_top}" x2="{gx:.1f}" y2="{grid_bottom}" stroke="{GRID}" stroke-width="1"/>',
+                f'<text x="{gx:.1f}" y="{grid_bottom + 24}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="{MUTED}">{tick:.0f}</text>',
+            ]
+        )
 
     # 并行完成线穿过两个面板：串行面板中可以直接看到“此时并行已结束”。
     px = x(parallel_total)
-    parts.extend([
-        f'<line x1="{px:.1f}" y1="{grid_top}" x2="{px:.1f}" y2="{grid_bottom}" stroke="#344054" stroke-width="1.2" stroke-dasharray="5 4"/>',
-        f'<text x="{px - 5:.1f}" y="{grid_top + 12}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#344054">parallel finish</text>',
-    ])
+    parts.extend(
+        [
+            f'<line x1="{px:.1f}" y1="{grid_top}" x2="{px:.1f}" y2="{grid_bottom}" stroke="#344054" stroke-width="1.2" stroke-dasharray="5 4"/>',
+            f'<text x="{px - 5:.1f}" y="{grid_top + 12}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="#344054">parallel finish</text>',
+        ]
+    )
 
-    def panel(rows: dict[str, tuple[float, float]], y0: int, label: str, total: float, *, mark_wave: bool) -> None:
+    def panel(
+        rows: dict[str, tuple[float, float]],
+        y0: int,
+        label: str,
+        total: float,
+        *,
+        mark_wave: bool,
+    ) -> None:
         parts.append(
             f'<text x="48" y="{y0 + 15}" font-family="Arial, Helvetica, sans-serif" font-size="14" font-weight="600" fill="{TEXT}">{escape(label)}</text>'
         )
@@ -114,12 +147,16 @@ def render(
         for index, task in enumerate(tasks):
             y = body_y + index * ROW_H
             if index % 2 == 0:
-                parts.append(f'<rect x="42" y="{y}" width="{WIDTH - 84}" height="{ROW_H}" fill="{ROW_ALT}"/>')
+                parts.append(
+                    f'<rect x="42" y="{y}" width="{WIDTH - 84}" height="{ROW_H}" fill="{ROW_ALT}"/>'
+                )
             parts.append(
                 f'<text x="{LEFT - 14}" y="{y + 17}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="11.5" fill="{TEXT}">{escape(LABELS.get(task, task))}</text>'
             )
         if mark_wave:
-            wave_tasks = [task for task in TASK_ORDER if task in ANALYSIS and task in rows]
+            wave_tasks = [
+                task for task in TASK_ORDER if task in ANALYSIS and task in rows
+            ]
             if wave_tasks:
                 wave_rows = [rows[task] for task in wave_tasks]
                 wave_start = min(begin for begin, _ in wave_rows)
@@ -141,7 +178,13 @@ def render(
             )
 
     panel(serial, HEADER, "Serial execution", serial_total, mark_wave=False)
-    panel(parallel, HEADER + panel_h + PANEL_GAP, "Parallel execution", parallel_total, mark_wave=True)
+    panel(
+        parallel,
+        HEADER + panel_h + PANEL_GAP,
+        "Parallel execution",
+        parallel_total,
+        mark_wave=True,
+    )
 
     axis_y = grid_bottom + 44
     parts.append(
@@ -168,6 +211,12 @@ def render_file(
     summary: str = "",
 ) -> str:
     """读取两条 trace 并写比较 SVG；返回输出路径。"""
-    text = render(load(str(serial_trace)), load(str(parallel_trace)), title=title, subtitle=subtitle, summary=summary)
+    text = render(
+        load(str(serial_trace)),
+        load(str(parallel_trace)),
+        title=title,
+        subtitle=subtitle,
+        summary=summary,
+    )
     Path(out_path).write_text(text, encoding="utf-8")
     return str(out_path)

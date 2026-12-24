@@ -10,11 +10,11 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sysdoctor_core.bus import Bus, Msg                       # noqa: E402
-from sysdoctor_core.dag import run_dag, validate             # noqa: E402
-from sysdoctor_core.llm import _extract_json, extract_think  # noqa: E402
-from sysdoctor_core.schemas import Diagnosis, Finding, Plan  # noqa: E402
-from tools.sysprobe import client                            # noqa: E402
+from sysdoctor_core.bus import Bus
+from sysdoctor_core.dag import run_dag, validate
+from sysdoctor_core.llm import _extract_json, extract_think
+from sysdoctor_core.schemas import Diagnosis, Finding, Plan
+from tools.sysprobe import client
 
 CAPS = frozenset({"cpu_mem", "disk", "network", "log"})
 
@@ -47,7 +47,9 @@ def test_finding_requires_evidence():
 def test_action_alias_roundtrip():
     diag = Diagnosis.model_validate(
         {
-            "root_causes": [{"id": "rc1", "summary": "日志写满", "findings": ["t_disk#0"]}],
+            "root_causes": [
+                {"id": "rc1", "summary": "日志写满", "findings": ["t_disk#0"]}
+            ],
             "actions": [{"cmd": "journalctl --vacuum-size=500M", "for": "rc1"}],
         }
     )

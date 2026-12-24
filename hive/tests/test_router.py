@@ -5,11 +5,10 @@
 """
 
 import pytest
-
 from hive.kernel.router import (
     Replica,
-    RouteRequest,
     RouterConfig,
+    RouteRequest,
     choose_replica,
 )
 

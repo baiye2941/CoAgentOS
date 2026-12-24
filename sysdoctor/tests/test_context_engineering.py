@@ -3,23 +3,22 @@
 import json
 import os
 import sys
-from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from agents.diagnoser.entry import DiagnoserAgent  # noqa: E402
-from sysdoctor_core import base  # noqa: E402
-from sysdoctor_core import llm as llm_module  # noqa: E402
-from sysdoctor_core.bus import Bus, Msg  # noqa: E402
-from sysdoctor_core.schemas import (  # noqa: E402
+from agents.diagnoser.entry import DiagnoserAgent
+from sysdoctor_core import base
+from sysdoctor_core import llm as llm_module
+from sysdoctor_core.bus import Bus, Msg
+from sysdoctor_core.schemas import (
     Answer,
     Ask,
     CompactDiagnosis,
     CompactRootCause,
     SeverityReport,
 )
-from sysdoctor_core.trace_eval import analyze_trace, context_stats  # noqa: E402
-from tools.sysprobe import client  # noqa: E402
+from sysdoctor_core.trace_eval import analyze_trace, context_stats
+from tools.sysprobe import client
 
 
 def _make_25_item_payload() -> dict:
@@ -33,7 +32,7 @@ def _make_25_item_payload() -> dict:
         }
         for i in range(24)
     ]
-    # 关键异常放在第 25 项（末尾），验证不会像旧“前 N 截断”一样被裁掉
+    # 关键异常放在第 25 项（末尾），验证不会被“前 N 截断”策略裁掉
     items.append(
         {
             "id": "log:t25",
@@ -80,8 +79,18 @@ def test_pack_context_prioritizes_target_anomaly_focus_over_normal():
 
 def test_pack_context_canonical_json_sort_keys():
     """键顺序不同的等价 dict 必须序列化出完全一致的提示文本。"""
-    data_a = {"b": 2, "a": 1, "items": [{"z": 9, "id": "disk:/var", "a": 0}], "anomalies": ["disk:/var"]}
-    data_b = {"anomalies": ["disk:/var"], "items": [{"id": "disk:/var", "a": 0, "z": 9}], "a": 1, "b": 2}
+    data_a = {
+        "b": 2,
+        "a": 1,
+        "items": [{"z": 9, "id": "disk:/var", "a": 0}],
+        "anomalies": ["disk:/var"],
+    }
+    data_b = {
+        "anomalies": ["disk:/var"],
+        "items": [{"id": "disk:/var", "a": 0, "z": 9}],
+        "a": 1,
+        "b": 2,
+    }
     task_a = {"focus": "x", "target": "disk:/var"}
     task_b = {"target": "disk:/var", "focus": "x"}
 
@@ -89,7 +98,10 @@ def test_pack_context_canonical_json_sort_keys():
     text_b, _ = base.AnalystAgent.pack_context(task_b, data_b, max_chars=6000)
 
     assert text_a == text_b
-    assert '{"a":1,"anomalies":["disk:/var"],"b":2,"items":[{"a":0,"id":"disk:/var","z":9}]}' in text_a
+    assert (
+        '{"a":1,"anomalies":["disk:/var"],"b":2,"items":[{"a":0,"id":"disk:/var","z":9}]}'
+        in text_a
+    )
 
 
 def test_analyst_emits_context_packed_event(tmp_path, monkeypatch):
@@ -108,22 +120,42 @@ def test_analyst_emits_context_packed_event(tmp_path, monkeypatch):
     monkeypatch.setattr(
         base,
         "chat_json",
-        lambda *a, **kw: Answer(answer="ok", evidence=["log:t25"])
-        if kw.get("max_tokens") == 300
-        else SeverityReport(severities=["high"]),
+        lambda *a, **kw: (
+            Answer(answer="ok", evidence=["log:t25"])
+            if kw.get("max_tokens") == 300
+            else SeverityReport(severities=["high"])
+        ),
     )
 
     out_task = agent.handle(Msg("planner", "log_analyst", "task", {"task_id": "t_log"}))
-    out_ask = agent.handle(Msg("diagnoser", "log_analyst", "ask", {"question": "看 log:t25", "target": "log:t25"}))
+    out_ask = agent.handle(
+        Msg(
+            "diagnoser",
+            "log_analyst",
+            "ask",
+            {"question": "看 log:t25", "target": "log:t25"},
+        )
+    )
     bus.close()
 
     assert out_task["status"] == "ok"
     assert out_ask["evidence"] == ["log:t25"]
-    events = [json.loads(line) for line in trace.read_text(encoding="utf-8").splitlines() if line.strip()]
+    events = [
+        json.loads(line)
+        for line in trace.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     packed = [ev for ev in events if ev.get("ev") == "context_packed"]
     assert len(packed) == 2
     for ev in packed:
-        assert {"raw_chars", "packed_chars", "raw_tokens_est", "packed_tokens_est", "saved_pct", "anomalies_kept"} <= ev.keys()
+        assert {
+            "raw_chars",
+            "packed_chars",
+            "raw_tokens_est",
+            "packed_tokens_est",
+            "saved_pct",
+            "anomalies_kept",
+        } <= ev.keys()
 
 
 def test_diagnoser_follow_up_dedup_and_canonical_context(monkeypatch):
@@ -135,15 +167,23 @@ def test_diagnoser_follow_up_dedup_and_canonical_context(monkeypatch):
         seen_users.append(user)
         calls["n"] += 1
         if calls["n"] == 1:
-            return CompactDiagnosis(rc=[], a=Ask(capability="log", target="log:t1", question="q1"))
+            return CompactDiagnosis(
+                rc=[], a=Ask(capability="log", target="log:t1", question="q1")
+            )
         if calls["n"] == 2:
-            return CompactDiagnosis(rc=[], a=Ask(capability="log", target="log:t1", question="q2"))
-        return CompactDiagnosis(rc=[CompactRootCause(s="", f=["t_resource#0", "t_log#0"], c=0.8)])
+            return CompactDiagnosis(
+                rc=[], a=Ask(capability="log", target="log:t1", question="q2")
+            )
+        return CompactDiagnosis(
+            rc=[CompactRootCause(s="", f=["t_resource#0", "t_log#0"], c=0.8)]
+        )
 
-    answers = iter([
-        {"answer": "首次", "evidence": ["log:t1", "log:t2"]},
-        {"answer": "重复", "evidence": ["log:t1", "log:t2", "log:t3"]},
-    ])
+    answers = iter(
+        [
+            {"answer": "首次", "evidence": ["log:t1", "log:t2"]},
+            {"answer": "重复", "evidence": ["log:t1", "log:t2", "log:t3"]},
+        ]
+    )
     import agents.diagnoser.entry as de
 
     monkeypatch.setattr(de, "chat_json", fake_chat_json)
@@ -151,8 +191,20 @@ def test_diagnoser_follow_up_dedup_and_canonical_context(monkeypatch):
     diag.follow_up = lambda ask, eids: next(answers)
 
     upstream = {
-        "t_resource": {"status": "ok", "findings": [{"severity": "high", "evidence": ["proc:1"], "detail": "proc:1: comm=x"}], "evidence_map": {"proc:1": ["pid:1"]}},
-        "t_log": {"status": "ok", "findings": [{"severity": "high", "evidence": ["log:t1"], "detail": "log:t1: unit=y"}], "evidence_map": {"log:t1": ["unit:y"], "log:t2": [], "log:t3": []}},
+        "t_resource": {
+            "status": "ok",
+            "findings": [
+                {"severity": "high", "evidence": ["proc:1"], "detail": "proc:1: comm=x"}
+            ],
+            "evidence_map": {"proc:1": ["pid:1"]},
+        },
+        "t_log": {
+            "status": "ok",
+            "findings": [
+                {"severity": "high", "evidence": ["log:t1"], "detail": "log:t1: unit=y"}
+            ],
+            "evidence_map": {"log:t1": ["unit:y"], "log:t2": [], "log:t3": []},
+        },
     }
     out = diag.diagnose(upstream, question="slow")
 
@@ -168,6 +220,7 @@ def test_llm_post_and_stream_extract_real_usage(monkeypatch):
     events: list[dict] = []
     token = llm_module.set_telemetry_hook(events.append)
     try:
+
         class _FakeResp:
             def __init__(self, status_code, body=None, headers=None, lines=None):
                 self.status_code = status_code
@@ -228,8 +281,12 @@ def test_llm_post_and_stream_extract_real_usage(monkeypatch):
 
         fake_http = _FakeHttp()
         monkeypatch.setattr(llm_module, "_http", lambda: fake_http)
-        with llm_module.runtime_config(kernel_url="http://fake:8000", model_name="qwen3-8b", use_sdk=False):
-            parsed = llm_module.chat_json("resource_analyst", "sys", "usr", SeverityReport, retries=0)
+        with llm_module.runtime_config(
+            kernel_url="http://fake:8000", model_name="qwen3-8b", use_sdk=False
+        ):
+            parsed = llm_module.chat_json(
+                "resource_analyst", "sys", "usr", SeverityReport, retries=0
+            )
             assert parsed.severities == ["high"]
             think, txt = llm_module.chat_messages_stream(
                 "studio",
@@ -252,12 +309,20 @@ def test_llm_post_and_stream_extract_real_usage(monkeypatch):
             lambda *a, **kw: {
                 "response": {
                     "response_message": "sdk reply",
-                    "usage": {"prompt_tokens": 50, "completion_tokens": 8, "cached_tokens": 25},
+                    "usage": {
+                        "prompt_tokens": 50,
+                        "completion_tokens": 8,
+                        "cached_tokens": 25,
+                    },
                 }
             },
         )
-        with llm_module.runtime_config(kernel_url="http://fake:8000", model_name="qwen3-8b", use_sdk=True):
-            _, sdk_txt = llm_module.chat_messages("tester", [{"role": "user", "content": "hi"}])
+        with llm_module.runtime_config(
+            kernel_url="http://fake:8000", model_name="qwen3-8b", use_sdk=True
+        ):
+            _, sdk_txt = llm_module.chat_messages(
+                "tester", [{"role": "user", "content": "hi"}]
+            )
             assert sdk_txt == "sdk reply"
 
         # 3) 无 usage 时不得出现 cached_tokens / kv_cache_hit_ratio
@@ -266,10 +331,14 @@ def test_llm_post_and_stream_extract_real_usage(monkeypatch):
             "send_request",
             lambda *a, **kw: {"response": {"response_message": "no usage"}},
         )
-        with llm_module.runtime_config(kernel_url="http://fake:8000", model_name="qwen3-8b", use_sdk=True):
+        with llm_module.runtime_config(
+            kernel_url="http://fake:8000", model_name="qwen3-8b", use_sdk=True
+        ):
             llm_module.chat_messages("tester", [{"role": "user", "content": "hi"}])
 
-        ends = [ev for ev in events if ev["ev"] == "llm_call_end" and ev.get("ok") is True]
+        ends = [
+            ev for ev in events if ev["ev"] == "llm_call_end" and ev.get("ok") is True
+        ]
         assert len(ends) == 4
         assert ends[0]["prompt_tokens"] == 200
         assert ends[0]["cached_tokens"] == 150
@@ -286,10 +355,12 @@ def test_llm_post_and_stream_extract_real_usage(monkeypatch):
 
 def test_trace_eval_context_stats_and_analyze_trace():
     """context_stats 正确聚合真实/估算用量与打包节省率；缺失真实 usage 时返回 None。"""
-    no_real = context_stats([
-        {"ev": "llm_call_end", "prefix_hash": "aaa", "prompt_tokens_est": 120},
-        {"ev": "llm_call_end", "prefix_hash": "aaa", "prompt_tokens_est": 80},
-    ])
+    no_real = context_stats(
+        [
+            {"ev": "llm_call_end", "prefix_hash": "aaa", "prompt_tokens_est": 120},
+            {"ev": "llm_call_end", "prefix_hash": "aaa", "prompt_tokens_est": 80},
+        ]
+    )
     assert no_real["llm_calls"] == 2
     assert no_real["prompt_tokens_est_total"] == 200
     assert no_real["prompt_tokens_real_total"] is None
@@ -299,9 +370,32 @@ def test_trace_eval_context_stats_and_analyze_trace():
 
     events = [
         {"ts": 0.0, "ev": "run_start"},
-        {"ts": 0.1, "ev": "context_packed", "raw_chars": 2000, "packed_chars": 800, "anomalies_total": 2, "anomalies_kept": 2},
-        {"ts": 0.2, "ev": "llm_call_end", "prefix_hash": "p1", "prompt_tokens_est": 300, "prompt_tokens": 200, "completion_tokens": 20, "cached_tokens": 120},
-        {"ts": 0.3, "ev": "llm_call_end", "prefix_hash": "p2", "prompt_tokens_est": 250, "prompt_tokens": 100, "completion_tokens": 10, "cached_tokens": 30},
+        {
+            "ts": 0.1,
+            "ev": "context_packed",
+            "raw_chars": 2000,
+            "packed_chars": 800,
+            "anomalies_total": 2,
+            "anomalies_kept": 2,
+        },
+        {
+            "ts": 0.2,
+            "ev": "llm_call_end",
+            "prefix_hash": "p1",
+            "prompt_tokens_est": 300,
+            "prompt_tokens": 200,
+            "completion_tokens": 20,
+            "cached_tokens": 120,
+        },
+        {
+            "ts": 0.3,
+            "ev": "llm_call_end",
+            "prefix_hash": "p2",
+            "prompt_tokens_est": 250,
+            "prompt_tokens": 100,
+            "completion_tokens": 10,
+            "cached_tokens": 30,
+        },
         {"ts": 0.4, "ev": "run_end"},
     ]
     analyzed = analyze_trace(events)

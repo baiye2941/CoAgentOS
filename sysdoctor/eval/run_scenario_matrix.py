@@ -9,9 +9,9 @@ import sys
 import time
 from pathlib import Path
 
-from verify_correctness import audit, audit_health
 from sysdoctor_core.trace2mermaid import render_file
 from sysdoctor_core.trace2svg import render_file as render_svg_file
+from verify_correctness import audit, audit_health
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parent
@@ -22,12 +22,29 @@ SCENARIOS = (
     {
         "name": "composed",
         "fixture": "runs/live-fixture",
-        "expect": ["proc:9005", "disk:/tmp/sysdoctor-composed-fault/mnt", "port:18080", "log:t1"],
+        "expect": [
+            "proc:9005",
+            "disk:/tmp/sysdoctor-composed-fault/mnt",
+            "port:18080",
+            "log:t1",
+        ],
         "note": "CPU、磁盘、CLOSE_WAIT、错误日志同时存在",
     },
-    {"name": "resource-log", "fixture": "runs/scenario-fixtures/resource-log", "note": "CPU 忙循环 + 错误日志"},
-    {"name": "disk-log", "fixture": "runs/scenario-fixtures/disk-log", "note": "挂载点写满 + 错误日志"},
-    {"name": "network-log", "fixture": "runs/scenario-fixtures/network-log", "note": "CLOSE_WAIT 积压 + 错误日志"},
+    {
+        "name": "resource-log",
+        "fixture": "runs/scenario-fixtures/resource-log",
+        "note": "CPU 忙循环 + 错误日志",
+    },
+    {
+        "name": "disk-log",
+        "fixture": "runs/scenario-fixtures/disk-log",
+        "note": "挂载点写满 + 错误日志",
+    },
+    {
+        "name": "network-log",
+        "fixture": "runs/scenario-fixtures/network-log",
+        "note": "CLOSE_WAIT 积压 + 错误日志",
+    },
     {
         "name": "normal",
         "fixture": "runs/scenario-fixtures/normal",
@@ -80,7 +97,12 @@ def run_one(base: Path, scenario: dict, timeout: float) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     trace = out_dir / "trace.jsonl"
     # Bus 追加写 trace：重复跑矩阵时先清旧文件及派生制品，避免失败轮次误读旧结果。
-    for stale in (trace, trace.with_suffix(".board.json"), out_dir / "trace.md", out_dir / "trace.svg"):
+    for stale in (
+        trace,
+        trace.with_suffix(".board.json"),
+        out_dir / "trace.md",
+        out_dir / "trace.svg",
+    ):
         if stale.exists():
             stale.unlink()
     env = os.environ.copy()
@@ -107,7 +129,9 @@ def run_one(base: Path, scenario: dict, timeout: float) -> dict:
     board_path = trace.with_suffix(".board.json")
     board = load_json(board_path) if board_path.exists() else {}
     expected = [] if scenario.get("health") else derive_expectations(fixture, scenario)
-    checks = audit_health(board) if scenario.get("health") else audit(board, set(expected))
+    checks = (
+        audit_health(board) if scenario.get("health") else audit(board, set(expected))
+    )
     correct = all(ok for ok, _ in checks) and proc.returncode == 0
 
     trace_md = out_dir / "trace.md"
@@ -163,7 +187,9 @@ def write_outputs(base: Path, rows: list[dict]) -> dict:
         "correct_rate": sum(row["correct"] for row in rows) / len(rows) if rows else 0,
         "rows": rows,
     }
-    (base / "matrix.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    (base / "matrix.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
     lines = [
         "# 多场景正确性矩阵",
@@ -182,9 +208,16 @@ def write_outputs(base: Path, rows: list[dict]) -> dict:
         for row in rows
     ]
     lines += ["", "## 场景说明"]
-    lines += [f"- `{row['name']}`：{row['note']}；报告：`{row['report']}`" for row in rows]
+    lines += [
+        f"- `{row['name']}`：{row['note']}；报告：`{row['report']}`" for row in rows
+    ]
     lines += ["", "## 未通过检查"]
-    failed = [f"- `{row['name']}`：{item['text']}" for row in rows for item in row["checks"] if not item["ok"]]
+    failed = [
+        f"- `{row['name']}`：{item['text']}"
+        for row in rows
+        for item in row["checks"]
+        if not item["ok"]
+    ]
     lines += failed or ["- 无"]
     (base / "matrix.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return summary
@@ -194,7 +227,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="SysDoctor 多场景正确性矩阵")
     parser.add_argument("--out-dir", default="runs/scenario-matrix", help="输出目录")
     parser.add_argument("--timeout", type=float, default=600.0, help="单步消息超时秒数")
-    parser.add_argument("--scenario", action="append", help="只运行指定场景，可重复传入")
+    parser.add_argument(
+        "--scenario", action="append", help="只运行指定场景，可重复传入"
+    )
     args = parser.parse_args()
 
     selected = set(args.scenario or [])
@@ -208,9 +243,21 @@ def main() -> int:
     for scenario in scenarios:
         row = run_one(base, scenario, args.timeout)
         rows.append(row)
-        print(f"{row['name']}: {row['status']} correct={row['correct']} {row['duration_ms'] / 1000:.2f}s")
+        print(
+            f"{row['name']}: {row['status']} correct={row['correct']} {row['duration_ms'] / 1000:.2f}s"
+        )
     summary = write_outputs(base, rows)
-    print(json.dumps({"scenarios": summary["scenarios"], "correct": summary["correct"], "correct_rate": summary["correct_rate"]}, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {
+                "scenarios": summary["scenarios"],
+                "correct": summary["correct"],
+                "correct_rate": summary["correct_rate"],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
     return 0 if summary["correct"] == summary["scenarios"] else 1
 
 

@@ -1,13 +1,11 @@
 """Planner 的离线回归测试。
 
-重点覆盖两条路径：
+覆盖两条路径：
     1. 默认的确定性 4 领域扫描（SD_PLANNER_LLM=0）；
-    2. 模型拆任务（SD_PLANNER_LLM=1）成功与失败回退。
+    2. 模型拆任务（SD_PLANNER_LLM=1）的成功与失败回退。
 
-为什么单独测 Planner：
-    端到端测试的假模型只喂给 Analyst/Diagnoser；默认模式下 Planner 根本不调模型，
-    所以 `Plan` 这条分支如果没有本文件，就是“写了但从来没执行过”的死代码。
-    赛题要求“复杂任务可分解”，答辩时很可能现场打开这个开关。
+单独覆盖的原因：端到端假模型只喂给 Analyst/Diagnoser，默认模式下 Planner 不调用模型，
+`Plan` 分支若无本文件覆盖将成为未执行路径；赛题要求“复杂任务可分解”，该开关需真实覆盖。
 """
 
 import json
@@ -16,10 +14,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import agents.planner.entry as planner_entry              # noqa: E402
-from agents.planner.entry import PlannerAgent             # noqa: E402
-from sysdoctor_core.bus import Bus                        # noqa: E402
-from sysdoctor_core.schemas import Plan, Subtask          # noqa: E402
+import agents.planner.entry as planner_entry
+from agents.planner.entry import PlannerAgent
+from sysdoctor_core.bus import Bus
+from sysdoctor_core.schemas import Plan, Subtask
 
 ANALYSIS_IDS = ["t_resource", "t_disk", "t_network", "t_log"]
 
@@ -82,7 +80,8 @@ def test_make_plan_falls_back_when_model_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(planner_entry, "USE_LLM_PLAN", True)
     # 离线测试不应依赖真实 sysprobe 二进制/回放环境。
     from tools.sysprobe import client
-    monkeypatch.setattr(client, "brief", lambda: {})
+
+    monkeypatch.setattr(client, "brief", dict)
 
     def boom(*args, **kwargs):
         raise ValueError("模型输出不合法")
@@ -103,14 +102,27 @@ def test_job_status_requires_critical_chain_not_fallback_report():
     """Reporter 永远能写兜底模板；job=ok 必须同时证明诊断/审查/报告成功。"""
     ok_report = {"status": "ok", "markdown": "# report"}
 
-    assert PlannerAgent._job_status({"status": "ok"}, {"status": "ok"}, ok_report) == "ok"
-    assert PlannerAgent._job_status({"status": "failed"}, {"status": "skipped"}, ok_report) == "failed"
-    assert PlannerAgent._job_status({"status": "ok"}, {"status": "failed"}, ok_report) == "failed"
-    assert PlannerAgent._job_status({"status": "ok"}, {"status": "ok"}, {"status": "ok", "markdown": ""}) == "failed"
+    assert (
+        PlannerAgent._job_status({"status": "ok"}, {"status": "ok"}, ok_report) == "ok"
+    )
+    assert (
+        PlannerAgent._job_status({"status": "failed"}, {"status": "skipped"}, ok_report)
+        == "failed"
+    )
+    assert (
+        PlannerAgent._job_status({"status": "ok"}, {"status": "failed"}, ok_report)
+        == "failed"
+    )
+    assert (
+        PlannerAgent._job_status(
+            {"status": "ok"}, {"status": "ok"}, {"status": "ok", "markdown": ""}
+        )
+        == "failed"
+    )
 
 
 def test_dispatch_uses_registry_and_logs_assign(tmp_path):
-    """能力匹配选中对应 Analyst，并留下答辩要用的 assign 事件。"""
+    """能力匹配选中对应 Analyst，并生成 assign 事件。"""
     agent = _agent(tmp_path)
     agent.registry = {
         "storage_analyst": ["disk"],
@@ -135,5 +147,7 @@ def test_log_since_is_explicit_collection_window(tmp_path):
     tasks = agent.make_plan("服务很慢", {})
 
     assert tasks["t_log"]["since"] == "10m"
-    assert all("since" not in tasks[tid] for tid in ("t_resource", "t_disk", "t_network"))
+    assert all(
+        "since" not in tasks[tid] for tid in ("t_resource", "t_disk", "t_network")
+    )
     agent.bus.close()

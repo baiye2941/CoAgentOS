@@ -107,7 +107,7 @@ def peak_parallel(intervals: Iterable[TaskInterval]) -> int:
         for item in intervals
         for point in (
             (item.start, 1),
-            *(([(item.end, -1)] if item.end is not None else [])),
+            *([(item.end, -1)] if item.end is not None else []),
         )
     ]
     current = peak = 0
@@ -122,21 +122,27 @@ def critical_path_ms(intervals: Iterable[TaskInterval]) -> float:
     items = [item for item in intervals if item.end is not None]
     if not items:
         return 0.0
-    durations = {item.task: max(0.0, (item.end - item.start) * 1000.0) for item in items}
+    durations = {
+        item.task: max(0.0, (item.end - item.start) * 1000.0) for item in items
+    }
     deps_map = {item.task: item.deps for item in items}
     memo: dict[str, float] = {}
 
     def longest(tid: str) -> float:
         if tid in memo:
             return memo[tid]
-        prev = max((longest(d) for d in deps_map.get(tid, ()) if d in durations), default=0.0)
+        prev = max(
+            (longest(d) for d in deps_map.get(tid, ()) if d in durations), default=0.0
+        )
         memo[tid] = prev + durations[tid]
         return memo[tid]
 
     return max((longest(tid) for tid in durations), default=0.0)
 
 
-def interaction_pairs(events: Iterable[dict], *, include_user: bool = False) -> list[tuple[str, str]]:
+def interaction_pairs(
+    events: Iterable[dict], *, include_user: bool = False
+) -> list[tuple[str, str]]:
     """按 reply_to 对账，返回去重后的双向交互智能体类型对（默认排除 user）。"""
     pending: dict[int, tuple[str, str]] = {}
     pairs: set[tuple[str, str]] = set()
@@ -182,8 +188,13 @@ def dependency_violations(events: Iterable[dict]) -> list[str]:
 def duration_ms(events: list[dict]) -> float:
     if not events:
         return 0.0
-    start = next((ev["ts"] for ev in events if ev.get("ev") == "run_start"), events[0]["ts"])
-    end = next((ev["ts"] for ev in reversed(events) if ev.get("ev") == "run_end"), events[-1]["ts"])
+    start = next(
+        (ev["ts"] for ev in events if ev.get("ev") == "run_start"), events[0]["ts"]
+    )
+    end = next(
+        (ev["ts"] for ev in reversed(events) if ev.get("ev") == "run_end"),
+        events[-1]["ts"],
+    )
     return max(0.0, (float(end) - float(start)) * 1000.0)
 
 
@@ -214,7 +225,10 @@ def message_breakdown(events: Iterable[dict]) -> dict:
             stop_msgs += 1
         elif "user" in (frm, to):
             user_msgs += 1
-        elif kind in {"approve", "approve_reply"} and review_mode == "deterministic_guard":
+        elif (
+            kind in {"approve", "approve_reply"}
+            and review_mode == "deterministic_guard"
+        ):
             control_msgs += 1
         else:
             semantic_msgs += 1
@@ -305,7 +319,9 @@ def context_stats(events: Iterable[dict]) -> dict:
         "llm_calls": llm_calls,
         "prompt_tokens_est_total": prompt_est_total,
         "prompt_tokens_real_total": prompt_real_total if has_real_prompt else None,
-        "completion_tokens_real_total": completion_real_total if has_real_completion else None,
+        "completion_tokens_real_total": completion_real_total
+        if has_real_completion
+        else None,
         "cached_tokens_total": cached_total if has_real_cached else None,
         "kv_cache_hit_ratio": kv_cache_hit_ratio,
         "unique_prefix_hashes": len(prefix_hashes),
@@ -327,7 +343,9 @@ def analyze_trace(events: list[dict], *, slice_run: bool = True) -> dict:
     ctx_stats = context_stats(run_events)
 
     total_work_ms = sum(
-        max(0.0, (item.end - item.start) * 1000.0) for item in intervals if item.end is not None
+        max(0.0, (item.end - item.start) * 1000.0)
+        for item in intervals
+        if item.end is not None
     )
     cp_ms = critical_path_ms(intervals)
 
@@ -397,7 +415,11 @@ def check_requirements(
     ]
     if expected_tasks is not None:
         exp = list(expected_tasks)
-        not_done = [f"{tid}={state_by_task.get(tid, 'missing')}" for tid in exp if state_by_task.get(tid) != "done"]
+        not_done = [
+            f"{tid}={state_by_task.get(tid, 'missing')}"
+            for tid in exp
+            if state_by_task.get(tid) != "done"
+        ]
         results.append(
             CheckResult(
                 "预期任务终态",
@@ -411,7 +433,9 @@ def check_requirements(
             CheckResult(
                 "子任务完成状态",
                 bool(state_by_task) and not not_done,
-                f"{len(state_by_task)}/{len(state_by_task)} done" if (state_by_task and not not_done) else (f"未完成：{', '.join(not_done)}" if not_done else "无任务记录"),
+                f"{len(state_by_task)}/{len(state_by_task)} done"
+                if (state_by_task and not not_done)
+                else (f"未完成：{', '.join(not_done)}" if not_done else "无任务记录"),
             )
         )
     return results
@@ -440,12 +464,22 @@ def analyze_efficiency(serial_events: list[dict], parallel_events: list[dict]) -
     p_ints = task_intervals(p_run)
 
     wave_tasks = {"t_resource", "t_disk", "t_network", "t_log"}
-    serial_wave_ms = sum((i.end - i.start) * 1000.0 for i in s_ints if i.end is not None and i.task in wave_tasks)
-    serial_tail_ms = sum((i.end - i.start) * 1000.0 for i in s_ints if i.end is not None and i.task not in wave_tasks)
+    serial_wave_ms = sum(
+        (i.end - i.start) * 1000.0
+        for i in s_ints
+        if i.end is not None and i.task in wave_tasks
+    )
+    serial_tail_ms = sum(
+        (i.end - i.start) * 1000.0
+        for i in s_ints
+        if i.end is not None and i.task not in wave_tasks
+    )
     denom = serial_wave_ms + serial_tail_ms
     serial_fraction = (serial_tail_ms / denom) if denom > 0 else 1.0
     # 理想 4 路并发理论最大加速比: 1 / (s + (1-s)/4)
-    amdahl_max_4x = 1.0 / (serial_fraction + (1.0 - serial_fraction) / 4.0) if denom > 0 else 1.0
+    amdahl_max_4x = (
+        1.0 / (serial_fraction + (1.0 - serial_fraction) / 4.0) if denom > 0 else 1.0
+    )
 
     p_wave_items = [i for i in p_ints if i.end is not None and i.task in wave_tasks]
     parallel_wave_ms = (

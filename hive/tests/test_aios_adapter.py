@@ -11,7 +11,6 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
-
 from hive.adapters.aios import (
     AiosAdapterConfig,
     build_openai_payload,
@@ -48,7 +47,9 @@ def _llm_payload(action_type: str = "chat_with_json_output") -> dict:
         "query_data": {
             "messages": [{"role": "user", "content": "hello"}],
             "action_type": action_type,
-            "message_return_type": "json" if action_type.endswith("json_output") else "text",
+            "message_return_type": "json"
+            if action_type.endswith("json_output")
+            else "text",
             "temperature": 0.2,
             "max_new_tokens": 8,
             "response_format": {
@@ -163,7 +164,7 @@ def test_non_llm_without_upstream_returns_501(adapter):
 class _FakeAiosHandler(BaseHTTPRequestHandler):
     """模拟真实 AIOS 的 `/query`，只用于验证透传。"""
 
-    def log_message(self, format: str, *args) -> None:  # noqa: A002
+    def log_message(self, format: str, *args) -> None:
         return
 
     def do_POST(self) -> None:

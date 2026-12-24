@@ -97,7 +97,9 @@ def _is_secret_parts(parts: tuple[str, ...]) -> bool:
         if part in _SECRET_DIR_NAMES:
             return True
     rel_norm = "/".join(lower_parts)
-    if rel_norm in _SECRET_REL_PATHS or any(rel_norm.endswith(f"/{p}") for p in _SECRET_REL_PATHS):
+    if rel_norm in _SECRET_REL_PATHS or any(
+        rel_norm.endswith(f"/{p}") for p in _SECRET_REL_PATHS
+    ):
         return True
     if lower_parts:
         name = lower_parts[-1]
@@ -154,7 +156,9 @@ def _guard_commands_batch(cmds: list[str]) -> list[dict[str, str]]:
                         return parsed
                 # 若旧版二进制不支持 --batch，逐条回退到 sysprobe guard
                 per_cmd = [probe_client.guard(c) for c in cmds]
-                if all(isinstance(item, dict) and "error" not in item for item in per_cmd):
+                if all(
+                    isinstance(item, dict) and "error" not in item for item in per_cmd
+                ):
                     return per_cmd
     except Exception:
         pass
@@ -234,7 +238,11 @@ def _normalize_rel_path(rel_path: str) -> str:
         raise ValueError("Path must not be empty.")
     if "\x00" in raw:
         raise ValueError("Path contains NUL byte.")
-    if _DRIVE_OR_UNC_RE.match(raw) or raw.startswith(("/", "\\")) or Path(raw).is_absolute():
+    if (
+        _DRIVE_OR_UNC_RE.match(raw)
+        or raw.startswith(("/", "\\"))
+        or Path(raw).is_absolute()
+    ):
         raise ValueError(f"Absolute path is not allowed: {raw!r}")
     norm = raw.replace("\\", "/")
     parts = [p for p in norm.split("/") if p not in ("", ".")]
@@ -308,20 +316,26 @@ def build_unified_diff(
                 new_ln = int(match.group(2))
             hunks.append({"type": "meta", "old_ln": None, "new_ln": None, "text": line})
         elif line.startswith("+"):
-            hunks.append({"type": "add", "old_ln": None, "new_ln": new_ln, "text": line[1:]})
+            hunks.append(
+                {"type": "add", "old_ln": None, "new_ln": new_ln, "text": line[1:]}
+            )
             added += 1
             if new_ln is not None:
                 new_ln += 1
         elif line.startswith("-"):
-            hunks.append({"type": "del", "old_ln": old_ln, "new_ln": None, "text": line[1:]})
+            hunks.append(
+                {"type": "del", "old_ln": old_ln, "new_ln": None, "text": line[1:]}
+            )
             removed += 1
             if old_ln is not None:
                 old_ln += 1
         elif line.startswith("\\"):
             hunks.append({"type": "meta", "old_ln": None, "new_ln": None, "text": line})
         else:
-            text = line[1:] if line.startswith(" ") else line
-            hunks.append({"type": "ctx", "old_ln": old_ln, "new_ln": new_ln, "text": text})
+            text = line.removeprefix(" ")
+            hunks.append(
+                {"type": "ctx", "old_ln": old_ln, "new_ln": new_ln, "text": text}
+            )
             if old_ln is not None:
                 old_ln += 1
             if new_ln is not None:
@@ -346,7 +360,9 @@ def build_unified_diff(
     }
 
 
-def _collect_entity_hints(board: dict[str, Any]) -> tuple[dict[str, str], list[tuple[str, str]]]:
+def _collect_entity_hints(
+    board: dict[str, Any],
+) -> tuple[dict[str, str], list[tuple[str, str]]]:
     """Correlate pid -> log unit and (path_prefix, unit) pairs from t_log evidence_map."""
     pid_to_unit: dict[str, str] = {}
     path_units: list[tuple[str, str]] = []
@@ -355,7 +371,11 @@ def _collect_entity_hints(board: dict[str, Any]) -> tuple[dict[str, str], list[t
     for ev_id, entities in evidence_map.items():
         if not str(ev_id).startswith("log:") or not isinstance(entities, list):
             continue
-        units = [e[5:] for e in entities if isinstance(e, str) and e.startswith("unit:") and e[5:]]
+        units = [
+            e[5:]
+            for e in entities
+            if isinstance(e, str) and e.startswith("unit:") and e[5:]
+        ]
         if not units:
             continue
         unit = units[0]
@@ -369,7 +389,9 @@ def _collect_entity_hints(board: dict[str, Any]) -> tuple[dict[str, str], list[t
     return pid_to_unit, path_units
 
 
-def _extract_domain_records(board: dict[str, Any], task_id: str, prefix: str) -> list[dict[str, Any]]:
+def _extract_domain_records(
+    board: dict[str, Any], task_id: str, prefix: str
+) -> list[dict[str, Any]]:
     section = board.get(task_id) or {}
     records: list[dict[str, Any]] = []
     for finding in section.get("findings") or []:
@@ -410,13 +432,23 @@ def _build_systemd_diffs(
         # Prefer correlated log unit for a PID over wrapper cgroup units when they differ.
         resolved = pid_to_unit.get(pid) or comm or raw_unit or f"pid-{pid}"
         unit = _safe_slug(resolved, f"pid-{_safe_slug(pid, 'proc')}")
-        by_unit.setdefault(unit, []).append({**rec, "pid": pid, "comm": comm, "raw_unit": raw_unit})
+        by_unit.setdefault(unit, []).append(
+            {**rec, "pid": pid, "comm": comm, "raw_unit": raw_unit}
+        )
 
     diffs: list[dict[str, Any]] = []
     for unit, recs in by_unit.items():
-        max_cpu = max((_to_float(r["kv"].get("cpu_pct")) or 0.0 for r in recs), default=0.0)
-        max_rss = max((_to_float(r["kv"].get("rss_gb")) for r in recs), key=lambda v: v or 0.0, default=None)
-        max_restarts = max((_to_int(r["kv"].get("restarts_1h")) or 0 for r in recs), default=0)
+        max_cpu = max(
+            (_to_float(r["kv"].get("cpu_pct")) or 0.0 for r in recs), default=0.0
+        )
+        max_rss = max(
+            (_to_float(r["kv"].get("rss_gb")) for r in recs),
+            key=lambda v: v or 0.0,
+            default=None,
+        )
+        max_restarts = max(
+            (_to_int(r["kv"].get("restarts_1h")) or 0 for r in recs), default=0
+        )
 
         cpu_quota = 80 if max_cpu >= 90 else (100 if max_cpu >= 60 else 150)
         mem_max = _format_mem_limit(max_rss)
@@ -466,7 +498,11 @@ def _build_systemd_diffs(
             f"RestartSec={restart_sec}s",
             "",
         ]
-        summary_bits = [f"CPUQuota={cpu_quota}%", f"MemoryMax={mem_max}", f"StartLimitBurst={start_burst}"]
+        summary_bits = [
+            f"CPUQuota={cpu_quota}%",
+            f"MemoryMax={mem_max}",
+            f"StartLimitBurst={start_burst}",
+        ]
         if max_restarts > 0:
             summary_bits.append(f"restarts_1h={max_restarts}")
         diffs.append(
@@ -503,22 +539,38 @@ def _build_logrotate_diffs(
 
         matched_unit = ""
         for logged_path, unit in path_units:
-            if mount == "/" or logged_path == mount or logged_path.startswith(mount.rstrip("/") + "/"):
+            if (
+                mount == "/"
+                or logged_path == mount
+                or logged_path.startswith(mount.rstrip("/") + "/")
+            ):
                 matched_unit = unit
                 break
 
         base_name = _safe_slug(matched_unit or mount, "root-disk")
-        name = base_name if base_name not in used_names else f"{base_name}-{_safe_slug(mount, 'mnt')}"
+        name = (
+            base_name
+            if base_name not in used_names
+            else f"{base_name}-{_safe_slug(mount, 'mnt')}"
+        )
         used_names.add(name)
 
-        severe = (use_pct is not None and use_pct >= 95.0) or (avail_gb is not None and avail_gb <= 0.5)
-        tight = severe or (use_pct is not None and use_pct >= 85.0) or (inode_pct is not None and inode_pct >= 85.0)
+        severe = (use_pct is not None and use_pct >= 95.0) or (
+            avail_gb is not None and avail_gb <= 0.5
+        )
+        tight = (
+            severe
+            or (use_pct is not None and use_pct >= 85.0)
+            or (inode_pct is not None and inode_pct >= 85.0)
+        )
         freq = "daily" if tight else "weekly"
         rotate = 3 if severe else (5 if tight else 7)
         maxsize = "50M" if severe else ("100M" if tight else "200M")
 
         if mount == "/var":
-            log_glob = f"/var/log/{matched_unit}/*.log" if matched_unit else "/var/log/*.log"
+            log_glob = (
+                f"/var/log/{matched_unit}/*.log" if matched_unit else "/var/log/*.log"
+            )
         elif mount == "/":
             log_glob = "/var/log/*.log"
         else:
@@ -602,12 +654,25 @@ def _build_sysctl_diff(board: dict[str, Any], model_note: str) -> list[dict[str,
         max_conns = max(max_conns, conns)
 
         parts = []
-        for k in ("port", "proto", "addr", "comm", "pid", "conns", "close_wait", "fin_wait2", "time_wait", "established"):
+        for k in (
+            "port",
+            "proto",
+            "addr",
+            "comm",
+            "pid",
+            "conns",
+            "close_wait",
+            "fin_wait2",
+            "time_wait",
+            "established",
+        ):
             if kv.get(k) is not None:
                 parts.append(f"{k}={kv[k]}")
         if rec["ev_id"].startswith("port:") and "port" not in kv:
             parts.insert(0, f"port={rec['ev_id'].split(':', 1)[1]}")
-        evidence_lines.append(f"# Evidence {rec['ev_id']}: {', '.join(parts) or _one_line(rec['detail'], 120)}")
+        evidence_lines.append(
+            f"# Evidence {rec['ev_id']}: {', '.join(parts) or _one_line(rec['detail'], 120)}"
+        )
 
     fin_timeout = 15 if (max_time_wait >= 500 or max_close_wait >= 50) else 30
     somaxconn = 4096 if max(max_close_wait, max_conns) >= 100 else 1024
@@ -701,9 +766,17 @@ def _build_check_script_diff(
     for act, verdict in zip(raw_actions, verdicts):
         guard_level = str((verdict or {}).get("level") or "unverified").lower()
         # 始终取更严格的等级，防止上游误标 safe 绕过当前校验。
-        if act["prior_risk"] == "deny" or guard_level == "deny" or _DENY_CMD_RE.search(act["cmd"]):
+        if (
+            act["prior_risk"] == "deny"
+            or guard_level == "deny"
+            or _DENY_CMD_RE.search(act["cmd"])
+        ):
             continue
-        if act["prior_risk"] == "unverified" or guard_level == "unverified" or _UNSAFE_META_RE.search(act["cmd"]):
+        if (
+            act["prior_risk"] == "unverified"
+            or guard_level == "unverified"
+            or _UNSAFE_META_RE.search(act["cmd"])
+        ):
             final_risk = "unverified"
         elif act["prior_risk"] == "confirm" or guard_level == "confirm":
             final_risk = "confirm"
@@ -718,7 +791,14 @@ def _build_check_script_diff(
 
     slug = _safe_slug(scenario or "diag", "diag")
     rel_path = f"scripts/coagent_check_{slug}.sh"
-    verdict_label = _one_line(str((board.get("t_review") or {}).get("verdict") or t_diag.get("review_verdict") or "unknown"), 32)
+    verdict_label = _one_line(
+        str(
+            (board.get("t_review") or {}).get("verdict")
+            or t_diag.get("review_verdict")
+            or "unknown"
+        ),
+        32,
+    )
     q_line = _one_line(question, 160)
     has_confirm = any(a["risk"] == "confirm" for a in filtered)
     has_unverified = any(a["risk"] == "unverified" for a in filtered)
@@ -761,16 +841,22 @@ def _build_check_script_diff(
             lines.append(f"  printf '\\n=== %s ===\\n' {label}")
             lines.append(f"  {act['cmd']}")
             lines.append("else")
-            lines.append(f"  printf '\\n=== %s [SKIP: set RUN_CONFIRM=1] ===\\n' {label}")
+            lines.append(
+                f"  printf '\\n=== %s [SKIP: set RUN_CONFIRM=1] ===\\n' {label}"
+            )
             lines.append(f"  printf '  %s\\n' {_shell_single_quote(act['cmd'])}")
             lines.append("fi")
         else:
             # unverified 命令绝不自动执行，即使设置了 RUN_CONFIRM=1 也仅打印提示。
-            lines.append(f"printf '\\n=== %s [MANUAL ONLY: unverified, never auto-run] ===\\n' {label}")
+            lines.append(
+                f"printf '\\n=== %s [MANUAL ONLY: unverified, never auto-run] ===\\n' {label}"
+            )
             lines.append(f"printf '  # %s\\n' {_shell_single_quote(act['cmd'])}")
         lines.append("")
 
-    script_risk = "unverified" if has_unverified else ("confirm" if has_confirm else "safe")
+    script_risk = (
+        "unverified" if has_unverified else ("confirm" if has_confirm else "safe")
+    )
     return [
         build_unified_diff(
             rel_path,
@@ -802,7 +888,11 @@ def generate_remediation_diffs(
     ]
     if t_diag.get("healthy") is True and not domain_findings:
         return []
-    if not domain_findings and not (t_diag.get("root_causes") or []) and not (t_diag.get("actions") or []):
+    if (
+        not domain_findings
+        and not (t_diag.get("root_causes") or [])
+        and not (t_diag.get("actions") or [])
+    ):
         return []
 
     source_note = " | source=template"
@@ -829,7 +919,9 @@ def _load_manifest(sandbox_root: Path) -> dict[str, dict[str, Any]]:
 
 def _atomic_write_bytes(target: Path, data: bytes) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=target.parent
+    )
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
@@ -853,7 +945,9 @@ def _save_manifest(sandbox_root: Path, manifest: dict[str, dict[str, Any]]) -> N
     _atomic_write_bytes(manifest_path, payload)
 
 
-def apply_patch_to_sandbox(sandbox_root: Path | str, diff_obj: dict[str, Any]) -> dict[str, Any]:
+def apply_patch_to_sandbox(
+    sandbox_root: Path | str, diff_obj: dict[str, Any]
+) -> dict[str, Any]:
     """Write diff_obj['after'] strictly under sandbox_root with SagaLLM pre-write snapshots."""
     if not isinstance(diff_obj, dict):
         raise ValueError("diff_obj must be a dictionary.")
@@ -870,7 +964,9 @@ def apply_patch_to_sandbox(sandbox_root: Path | str, diff_obj: dict[str, Any]) -
     norm_path = target.relative_to(root_path).as_posix()
 
     manifest = _load_manifest(root_path)
-    prev_entry = manifest.get(norm_path) if isinstance(manifest.get(norm_path), dict) else None
+    prev_entry = (
+        manifest.get(norm_path) if isinstance(manifest.get(norm_path), dict) else None
+    )
     history = list((prev_entry or {}).get("history") or [])
 
     # 记录写前快照（存在状态、SHA-256 与备份文件），支持一键原子回滚。
@@ -938,7 +1034,11 @@ def _find_usable_bash() -> str | None:
             if Path(candidate).is_file():
                 return candidate
         found = shutil.which("bash")
-        if found and "system32" not in found.lower() and "windowsapps" not in found.lower():
+        if (
+            found
+            and "system32" not in found.lower()
+            and "windowsapps" not in found.lower()
+        ):
             return found
         return None
     return shutil.which("bash")
@@ -959,7 +1059,14 @@ def verify_sandbox(sandbox_root: Path | str) -> dict[str, Any]:
 
         if suffix in (".sh", ".bash"):
             if not bash_bin:
-                checks.append({"path": rel_path, "verifier": "bash -n", "status": "skip", "detail": "当前环境未找到可用 bash"})
+                checks.append(
+                    {
+                        "path": rel_path,
+                        "verifier": "bash -n",
+                        "status": "skip",
+                        "detail": "当前环境未找到可用 bash",
+                    }
+                )
                 continue
             try:
                 proc = subprocess.run(
@@ -972,41 +1079,107 @@ def verify_sandbox(sandbox_root: Path | str) -> dict[str, Any]:
                     check=False,
                 )
                 ok = proc.returncode == 0
-                detail = (proc.stderr or proc.stdout or "").strip()[:240] if not ok else "语法检查通过"
-                checks.append({"path": rel_path, "verifier": "bash -n", "status": "pass" if ok else "fail", "detail": detail})
+                detail = (
+                    (proc.stderr or proc.stdout or "").strip()[:240]
+                    if not ok
+                    else "语法检查通过"
+                )
+                checks.append(
+                    {
+                        "path": rel_path,
+                        "verifier": "bash -n",
+                        "status": "pass" if ok else "fail",
+                        "detail": detail,
+                    }
+                )
             except Exception as exc:
-                checks.append({"path": rel_path, "verifier": "bash -n", "status": "skip", "detail": str(exc)[:200]})
+                checks.append(
+                    {
+                        "path": rel_path,
+                        "verifier": "bash -n",
+                        "status": "skip",
+                        "detail": str(exc)[:200],
+                    }
+                )
         elif suffix == ".py":
             try:
                 with tempfile.TemporaryDirectory() as tmpd:
-                    py_compile.compile(str(target), cfile=os.path.join(tmpd, "out.pyc"), doraise=True)
-                checks.append({"path": rel_path, "verifier": "py_compile", "status": "pass", "detail": "语法检查通过"})
+                    py_compile.compile(
+                        str(target), cfile=os.path.join(tmpd, "out.pyc"), doraise=True
+                    )
+                checks.append(
+                    {
+                        "path": rel_path,
+                        "verifier": "py_compile",
+                        "status": "pass",
+                        "detail": "语法检查通过",
+                    }
+                )
             except py_compile.PyCompileError as exc:
-                checks.append({"path": rel_path, "verifier": "py_compile", "status": "fail", "detail": str(exc)[:240]})
+                checks.append(
+                    {
+                        "path": rel_path,
+                        "verifier": "py_compile",
+                        "status": "fail",
+                        "detail": str(exc)[:240],
+                    }
+                )
         elif suffix in (".yaml", ".yml"):
             try:
                 import yaml
 
                 yaml.safe_load(target.read_text(encoding="utf-8"))
-                checks.append({"path": rel_path, "verifier": "yaml.safe_load", "status": "pass", "detail": "YAML 解析通过"})
+                checks.append(
+                    {
+                        "path": rel_path,
+                        "verifier": "yaml.safe_load",
+                        "status": "pass",
+                        "detail": "YAML 解析通过",
+                    }
+                )
             except Exception as exc:
-                checks.append({"path": rel_path, "verifier": "yaml.safe_load", "status": "fail", "detail": str(exc)[:240]})
+                checks.append(
+                    {
+                        "path": rel_path,
+                        "verifier": "yaml.safe_load",
+                        "status": "fail",
+                        "detail": str(exc)[:240],
+                    }
+                )
         elif suffix == ".json":
             try:
                 json.loads(target.read_text(encoding="utf-8"))
-                checks.append({"path": rel_path, "verifier": "json.loads", "status": "pass", "detail": "JSON 解析通过"})
+                checks.append(
+                    {
+                        "path": rel_path,
+                        "verifier": "json.loads",
+                        "status": "pass",
+                        "detail": "JSON 解析通过",
+                    }
+                )
             except Exception as exc:
-                checks.append({"path": rel_path, "verifier": "json.loads", "status": "fail", "detail": str(exc)[:240]})
+                checks.append(
+                    {
+                        "path": rel_path,
+                        "verifier": "json.loads",
+                        "status": "fail",
+                        "detail": str(exc)[:240],
+                    }
+                )
         elif "logrotate.d/" in norm_lower:
             txt = target.read_text(encoding="utf-8", errors="replace")
             balance = txt.count("{") - txt.count("}")
             ok = balance == 0
-            checks.append({
-                "path": rel_path,
-                "verifier": "logrotate-braces",
-                "status": "pass" if ok else "fail",
-                "detail": "花括号配对通过" if ok else f"花括号不配对（差值 {balance}）",
-            })
+            checks.append(
+                {
+                    "path": rel_path,
+                    "verifier": "logrotate-braces",
+                    "status": "pass" if ok else "fail",
+                    "detail": "花括号配对通过"
+                    if ok
+                    else f"花括号不配对（差值 {balance}）",
+                }
+            )
         elif suffix in (".conf", ".service", ".ini", ".cfg"):
             txt = target.read_text(encoding="utf-8", errors="replace")
             bad = [
@@ -1017,14 +1190,25 @@ def verify_sandbox(sandbox_root: Path | str) -> dict[str, Any]:
                 and "=" not in ln
             ]
             ok = not bad
-            checks.append({
-                "path": rel_path,
-                "verifier": "ini-kv",
-                "status": "pass" if ok else "fail",
-                "detail": "键值格式检查通过" if ok else f"存在非键值行：{bad[0][:120]}",
-            })
+            checks.append(
+                {
+                    "path": rel_path,
+                    "verifier": "ini-kv",
+                    "status": "pass" if ok else "fail",
+                    "detail": "键值格式检查通过"
+                    if ok
+                    else f"存在非键值行：{bad[0][:120]}",
+                }
+            )
         else:
-            checks.append({"path": rel_path, "verifier": "none", "status": "skip", "detail": "无静态校验器"})
+            checks.append(
+                {
+                    "path": rel_path,
+                    "verifier": "none",
+                    "status": "skip",
+                    "detail": "无静态校验器",
+                }
+            )
 
     passed = sum(1 for c in checks if c["status"] == "pass")
     failed = sum(1 for c in checks if c["status"] == "fail")
@@ -1051,7 +1235,9 @@ def _prune_empty_parents(path: Path, root: Path) -> None:
         cur = cur.parent
 
 
-def rollback_sandbox(sandbox_root: Path | str, path: str | None = None) -> dict[str, Any]:
+def rollback_sandbox(
+    sandbox_root: Path | str, path: str | None = None
+) -> dict[str, Any]:
     """SagaLLM 一键原子回滚：恢复写前快照或删除新建沙盒文件。"""
     root_path = Path(sandbox_root).resolve()
     if not root_path.is_dir():
@@ -1095,7 +1281,12 @@ def rollback_sandbox(sandbox_root: Path | str, path: str | None = None) -> dict[
             prev_sha256 = str(step.get("prev_sha256") or "")
 
             if prev_existed:
-                if not prev_snapshot or "/" in prev_snapshot or "\\" in prev_snapshot or ".." in prev_snapshot:
+                if (
+                    not prev_snapshot
+                    or "/" in prev_snapshot
+                    or "\\" in prev_snapshot
+                    or ".." in prev_snapshot
+                ):
                     raise ValueError(f"快照标识非法: {prev_snapshot!r}")
                 snap_file = (snap_dir / prev_snapshot).resolve()
                 if not snap_file.is_relative_to(snap_dir) or not snap_file.is_file():
@@ -1146,7 +1337,9 @@ def rollback_sandbox(sandbox_root: Path | str, path: str | None = None) -> dict[
     }
 
 
-def read_workspace_file(repo_root: Path | str, rel_path: str, max_chars: int = 30000) -> dict[str, Any]:
+def read_workspace_file(
+    repo_root: Path | str, rel_path: str, max_chars: int = 30000
+) -> dict[str, Any]:
     """Read a workspace file safely with traversal, symlink, secret, and size guards."""
     root_path = Path(repo_root).resolve()
     target = safe_resolve(root_path, rel_path)
@@ -1167,7 +1360,9 @@ def read_workspace_file(repo_root: Path | str, rel_path: str, max_chars: int = 3
     decoded = raw.decode("utf-8", errors="replace")
     truncated = len(decoded) > limit or size_bytes > read_cap
     content = decoded[:limit]
-    total_lines = decoded.count("\n") + (1 if decoded and not decoded.endswith("\n") else 0)
+    total_lines = decoded.count("\n") + (
+        1 if decoded and not decoded.endswith("\n") else 0
+    )
     return {
         "path": norm_path,
         "language": _detect_language(norm_path),
@@ -1187,7 +1382,11 @@ def list_sandbox_files(sandbox_root: Path | str) -> list[dict[str, Any]]:
     manifest = _load_manifest(root_path)
     items: list[dict[str, Any]] = []
     for path in sorted(root_path.rglob("*")):
-        if not path.is_file() or path.name == _MANIFEST_NAME or path.name == f"{_MANIFEST_NAME}.tmp":
+        if (
+            not path.is_file()
+            or path.name == _MANIFEST_NAME
+            or path.name == f"{_MANIFEST_NAME}.tmp"
+        ):
             continue
         if path.name.startswith(f".{_MANIFEST_NAME}.") and path.name.endswith(".tmp"):
             continue
@@ -1215,7 +1414,9 @@ def list_sandbox_files(sandbox_root: Path | str) -> list[dict[str, Any]]:
                 "risk": meta.get("risk") or "confirm",
                 "source": meta.get("source") or "template",
                 "sha256": meta.get("sha256") or "",
-                "has_snapshot": bool(meta.get("history") or meta.get("prev_existed") is not None),
+                "has_snapshot": bool(
+                    meta.get("history") or meta.get("prev_existed") is not None
+                ),
                 "added": int(meta.get("added") or 0),
                 "removed": int(meta.get("removed") or 0),
                 "mtime": stat.st_mtime,

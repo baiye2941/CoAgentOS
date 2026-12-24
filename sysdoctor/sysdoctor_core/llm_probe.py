@@ -43,7 +43,9 @@ class ProbeResult:
             "stage": self.stage,
             "status": self.status,
             "detail": self.detail,
-            "latency_ms": round(self.latency_ms, 2) if self.latency_ms is not None else None,
+            "latency_ms": round(self.latency_ms, 2)
+            if self.latency_ms is not None
+            else None,
             "hint": self.hint,
         }
 
@@ -106,14 +108,26 @@ def probe_openai_endpoint(
     except requests.exceptions.RequestException as exc:
         latency = (time.perf_counter() - started) * 1000
         results.append(
-            ProbeResult("端点模型列表", FAIL, f"{type(exc).__name__}: {exc}", latency, classify_exception(exc))
+            ProbeResult(
+                "端点模型列表",
+                FAIL,
+                f"{type(exc).__name__}: {exc}",
+                latency,
+                classify_exception(exc),
+            )
         )
         return results
     latency = (time.perf_counter() - started) * 1000
 
     if resp.status_code != 200:
         results.append(
-            ProbeResult("端点模型列表", FAIL, f"HTTP {resp.status_code}", latency, classify_http_status(resp.status_code))
+            ProbeResult(
+                "端点模型列表",
+                FAIL,
+                f"HTTP {resp.status_code}",
+                latency,
+                classify_http_status(resp.status_code),
+            )
         )
         return results
 
@@ -126,7 +140,9 @@ def probe_openai_endpoint(
         detail = f"200，{len(ids)} 个模型，列表里没有 {model}"
         hint = f"模型名可能写错，端点上可用：{', '.join(str(i) for i in ids[:5])}"
     else:
-        detail = f"200，{len(ids)} 个模型" + (f"，含 {model}" if model and model in ids else "")
+        detail = f"200，{len(ids)} 个模型" + (
+            f"，含 {model}" if model and model in ids else ""
+        )
         hint = ""
     results.append(ProbeResult("端点模型列表", PASS, detail, latency, hint))
 
@@ -147,14 +163,26 @@ def probe_openai_endpoint(
     except requests.exceptions.RequestException as exc:
         latency = (time.perf_counter() - started) * 1000
         results.append(
-            ProbeResult("端点对话调用", FAIL, f"{type(exc).__name__}: {exc}", latency, classify_exception(exc))
+            ProbeResult(
+                "端点对话调用",
+                FAIL,
+                f"{type(exc).__name__}: {exc}",
+                latency,
+                classify_exception(exc),
+            )
         )
         return results
     latency = (time.perf_counter() - started) * 1000
 
     if resp.status_code != 200:
         results.append(
-            ProbeResult("端点对话调用", FAIL, f"HTTP {resp.status_code}", latency, classify_http_status(resp.status_code))
+            ProbeResult(
+                "端点对话调用",
+                FAIL,
+                f"HTTP {resp.status_code}",
+                latency,
+                classify_http_status(resp.status_code),
+            )
         )
         return results
 
@@ -175,11 +203,15 @@ def probe_openai_endpoint(
             )
         )
     else:
-        results.append(ProbeResult("端点对话调用", PASS, f'"{content.strip()[:40]}"', latency))
+        results.append(
+            ProbeResult("端点对话调用", PASS, f'"{content.strip()[:40]}"', latency)
+        )
     return results
 
 
-def probe_kernel(kernel_url: str, *, http=None, timeout: float = 10.0) -> list[ProbeResult]:
+def probe_kernel(
+    kernel_url: str, *, http=None, timeout: float = 10.0
+) -> list[ProbeResult]:
     """第 2 层：探测 AIOS 内核 /status 与 /core/llms/list。"""
     http = http or requests
     base = _normalize_base(kernel_url)
@@ -193,13 +225,21 @@ def probe_kernel(kernel_url: str, *, http=None, timeout: float = 10.0) -> list[P
         hint = classify_exception(exc)
         if isinstance(exc, requests.exceptions.ConnectionError):
             hint = "内核没起来：在 AIOS/ 目录执行 python -m runtime.launch（CWD 决定能否 import 到 aios 包）"
-        results.append(ProbeResult("内核存活", FAIL, f"{type(exc).__name__}: {exc}", latency, hint))
+        results.append(
+            ProbeResult("内核存活", FAIL, f"{type(exc).__name__}: {exc}", latency, hint)
+        )
         return results
     latency = (time.perf_counter() - started) * 1000
 
     if resp.status_code != 200:
         results.append(
-            ProbeResult("内核存活", FAIL, f"HTTP {resp.status_code}", latency, classify_http_status(resp.status_code))
+            ProbeResult(
+                "内核存活",
+                FAIL,
+                f"HTTP {resp.status_code}",
+                latency,
+                classify_http_status(resp.status_code),
+            )
         )
         return results
 
@@ -207,7 +247,9 @@ def probe_kernel(kernel_url: str, *, http=None, timeout: float = 10.0) -> list[P
         state = resp.json().get("status", "")
     except ValueError:
         state = ""
-    results.append(ProbeResult("内核存活", PASS, f"status={state or 'unknown'}", latency))
+    results.append(
+        ProbeResult("内核存活", PASS, f"status={state or 'unknown'}", latency)
+    )
 
     started = time.perf_counter()
     try:
@@ -215,7 +257,13 @@ def probe_kernel(kernel_url: str, *, http=None, timeout: float = 10.0) -> list[P
     except requests.exceptions.RequestException as exc:
         latency = (time.perf_counter() - started) * 1000
         results.append(
-            ProbeResult("内核模型已加载", FAIL, f"{type(exc).__name__}: {exc}", latency, classify_exception(exc))
+            ProbeResult(
+                "内核模型已加载",
+                FAIL,
+                f"{type(exc).__name__}: {exc}",
+                latency,
+                classify_exception(exc),
+            )
         )
         return results
     latency = (time.perf_counter() - started) * 1000

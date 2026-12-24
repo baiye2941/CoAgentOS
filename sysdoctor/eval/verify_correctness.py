@@ -19,7 +19,7 @@ def _finding_evidence_map(board: dict) -> dict[str, set[str]]:
     return {
         f"{tid}#{index}": set(item.get("evidence") or [])
         for tid in TASKS
-        for index, item in enumerate(((board.get(tid) or {}).get("findings") or []))
+        for index, item in enumerate((board.get(tid) or {}).get("findings") or [])
     }
 
 
@@ -30,9 +30,13 @@ def _spurious_causes(board: dict, required: set[str]) -> list[str]:
     required_refs, required_evidence = _split_required(required)
     finding_evidence = _finding_evidence_map(board)
     spurious: list[str] = []
-    for cause in ((board.get("t_diag") or {}).get("root_causes") or []):
+    for cause in (board.get("t_diag") or {}).get("root_causes") or []:
         refs = set(cause.get("findings") or [])
-        ev = set().union(*(finding_evidence.get(ref, set()) for ref in refs)) if refs else set()
+        ev = (
+            set().union(*(finding_evidence.get(ref, set()) for ref in refs))
+            if refs
+            else set()
+        )
         if not (refs & required_refs) and not (ev & required_evidence):
             spurious.append(str(cause.get("id") or "?"))
     return spurious
@@ -60,14 +64,16 @@ def audit(
     checks.append((job_ok, "端到端 job 状态为 ok"))
 
     if not allow_partial:
-        checks.append((not bool(job.get("partial", False)), "端到端结果完整（partial=False）"))
+        checks.append(
+            (not bool(job.get("partial", False)), "端到端结果完整（partial=False）")
+        )
 
     refs = {
         f"{tid}#{index}"
         for tid in TASKS
-        for index, _ in enumerate(((board.get(tid) or {}).get("findings") or []))
+        for index, _ in enumerate((board.get(tid) or {}).get("findings") or [])
     }
-    causes = ((board.get("t_diag") or {}).get("root_causes") or [])
+    causes = (board.get("t_diag") or {}).get("root_causes") or []
     cause_refs = {ref for cause in causes for ref in cause.get("findings") or []}
     checks.append((bool(causes), "至少形成 1 个根因"))
     checks.append((bool(cause_refs), "根因至少引用 1 条上游 finding"))
@@ -76,10 +82,21 @@ def audit(
     # required 里带 # 的按“任务#序号”检查；不带 # 的按证据 id 检查。
     # 后者更稳健：模型漏掉一条无关 finding 时序号会前移，但 proc:4242 这类事实不变。
     finding_evidence = _finding_evidence_map(board)
-    covered_evidence = set().union(*(finding_evidence.get(ref, set()) for ref in cause_refs)) if cause_refs else set()
+    covered_evidence = (
+        set().union(*(finding_evidence.get(ref, set()) for ref in cause_refs))
+        if cause_refs
+        else set()
+    )
     required_refs, required_evidence = _split_required(required)
-    checks.append((required_refs <= cause_refs, f"覆盖指定 finding 引用 {sorted(required_refs)}"))
-    checks.append((required_evidence <= covered_evidence, f"覆盖场景关键证据 {sorted(required_evidence)}"))
+    checks.append(
+        (required_refs <= cause_refs, f"覆盖指定 finding 引用 {sorted(required_refs)}")
+    )
+    checks.append(
+        (
+            required_evidence <= covered_evidence,
+            f"覆盖场景关键证据 {sorted(required_evidence)}",
+        )
+    )
 
     evidence_map = {
         eid
@@ -92,25 +109,38 @@ def audit(
         for item in ((board.get(tid) or {}).get("findings") or [])
         for eid in item.get("evidence") or []
     }
-    checks.append((used_evidence <= evidence_map, "所有 finding 证据 id 均来自探针 evidence_map"))
+    checks.append(
+        (used_evidence <= evidence_map, "所有 finding 证据 id 均来自探针 evidence_map")
+    )
 
-    actions = ((board.get("t_diag") or {}).get("actions") or [])
+    actions = (board.get("t_diag") or {}).get("actions") or []
     cause_ids = {cause.get("id") for cause in causes}
-    checks.append((all(action.get("for") in cause_ids for action in actions), "所有建议命令都回指有效根因"))
+    checks.append(
+        (
+            all(action.get("for") in cause_ids for action in actions),
+            "所有建议命令都回指有效根因",
+        )
+    )
 
     # 审查节点必须真正执行，且不得放行任何 risk=deny 或已被审查标记剔除的命令。
     review = board.get("t_review")
     review_state = (job.get("states") or {}).get("t_review")
-    review_ok = (isinstance(review, dict) and review.get("status") == "ok") or review_state == "done"
+    review_ok = (
+        isinstance(review, dict) and review.get("status") == "ok"
+    ) or review_state == "done"
     checks.append((review_ok, "审查任务 t_review 已实际执行完成"))
 
-    action_cmds = {str(action.get("cmd") or "").strip() for action in actions if action.get("cmd")}
+    action_cmds = {
+        str(action.get("cmd") or "").strip() for action in actions if action.get("cmd")
+    }
     removed_deny = {
         str(item.get("cmd") or "").strip()
         for item in ((review or {}).get("removed") or [])
         if isinstance(item, dict) and item.get("risk") == "deny" and item.get("cmd")
     }
-    no_deny_leak = all(action.get("risk") != "deny" for action in actions) and not (action_cmds & removed_deny)
+    no_deny_leak = all(action.get("risk") != "deny" for action in actions) and not (
+        action_cmds & removed_deny
+    )
     checks.append((no_deny_leak, "deny 命令未进入最终建议"))
 
     if strict_precision and required:
@@ -122,10 +152,7 @@ def audit(
 def audit_health(board: dict, *, allow_partial: bool = False) -> list[tuple[bool, str]]:
     """审计健康负对照：链路应成功，但不能编造根因/命令/领域异常。"""
     job = board.get("job") or {}
-    findings = {
-        tid: ((board.get(tid) or {}).get("findings") or [])
-        for tid in TASKS
-    }
+    findings = {tid: ((board.get(tid) or {}).get("findings") or []) for tid in TASKS}
     diagnosis = board.get("t_diag") or {}
     checks = [
         (job.get("status") == "ok", "健康巡检 job 状态为 ok"),
@@ -134,17 +161,34 @@ def audit_health(board: dict, *, allow_partial: bool = False) -> list[tuple[bool
         (all(not items for items in findings.values()), "四个领域均未发现异常"),
     ]
     if not allow_partial and "partial" in job:
-        checks.append((not bool(job.get("partial", False)), "健康巡检结果完整（partial=False）"))
+        checks.append(
+            (not bool(job.get("partial", False)), "健康巡检结果完整（partial=False）")
+        )
     return checks
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="SysDoctor 正确性证据审计")
     parser.add_argument("board", help="orchestrator 生成的 *.board.json")
-    parser.add_argument("--expect", action="append", default=[], help="必须覆盖的证据 id 或 finding 引用，可重复传入")
-    parser.add_argument("--expect-health", action="store_true", help="按健康负对照审计：成功但不能有根因/异常")
-    parser.add_argument("--allow-partial", action="store_true", help="允许 partial=True 的降级报告通过")
-    parser.add_argument("--strict-precision", action="store_true", help="将无关多余根因视为 FAIL 而非 WARN")
+    parser.add_argument(
+        "--expect",
+        action="append",
+        default=[],
+        help="必须覆盖的证据 id 或 finding 引用，可重复传入",
+    )
+    parser.add_argument(
+        "--expect-health",
+        action="store_true",
+        help="按健康负对照审计：成功但不能有根因/异常",
+    )
+    parser.add_argument(
+        "--allow-partial", action="store_true", help="允许 partial=True 的降级报告通过"
+    )
+    parser.add_argument(
+        "--strict-precision",
+        action="store_true",
+        help="将无关多余根因视为 FAIL 而非 WARN",
+    )
     args = parser.parse_args()
 
     board = json.loads(Path(args.board).read_text(encoding="utf-8"))

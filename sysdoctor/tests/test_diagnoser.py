@@ -5,9 +5,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from agents.diagnoser.entry import DiagnoserAgent  # noqa: E402
-from sysdoctor_core.bus import Bus, Msg  # noqa: E402
-from sysdoctor_core.schemas import Diagnosis, RootCause  # noqa: E402
+from agents.diagnoser.entry import DiagnoserAgent
+from sysdoctor_core.bus import Bus, Msg
+from sysdoctor_core.schemas import Diagnosis, RootCause
 
 
 def test_correlated_findings_are_merged_deterministically():
@@ -24,8 +24,18 @@ def test_correlated_findings_are_merged_deterministically():
     }
     diagnosis = Diagnosis(
         root_causes=[
-            RootCause(id="rc1", summary="日志导致磁盘压力", findings=["t_log#0"], confidence=0.8),
-            RootCause(id="rc2", summary="进程资源异常", findings=["t_resource#0"], confidence=0.7),
+            RootCause(
+                id="rc1",
+                summary="日志导致磁盘压力",
+                findings=["t_log#0"],
+                confidence=0.8,
+            ),
+            RootCause(
+                id="rc2",
+                summary="进程资源异常",
+                findings=["t_resource#0"],
+                confidence=0.7,
+            ),
         ]
     )
 
@@ -49,7 +59,14 @@ def test_missing_correlated_evidence_is_attached_without_retry():
         },
     }
     diagnosis = Diagnosis(
-        root_causes=[RootCause(id="rc1", summary="日志导致磁盘压力", findings=["t_log#0"], confidence=0.8)]
+        root_causes=[
+            RootCause(
+                id="rc1",
+                summary="日志导致磁盘压力",
+                findings=["t_log#0"],
+                confidence=0.8,
+            )
+        ]
     )
 
     merged = DiagnoserAgent._merge_correlated(upstream, diagnosis)
@@ -74,7 +91,11 @@ def test_unrelated_correlated_evidence_is_not_force_attached():
         },
     }
     diagnosis = Diagnosis(
-        root_causes=[RootCause(id="rc1", summary="磁盘空间不足", findings=["t_disk#0"], confidence=0.8)]
+        root_causes=[
+            RootCause(
+                id="rc1", summary="磁盘空间不足", findings=["t_disk#0"], confidence=0.8
+            )
+        ]
     )
 
     merged = DiagnoserAgent._merge_correlated(upstream, diagnosis)
@@ -109,7 +130,12 @@ def test_deterministic_entity_graph_groups_port_process_and_log():
 
     assert out is not None
     assert len(out.root_causes) == 1
-    assert out.root_causes[0].findings == ["t_resource#0", "t_network#0", "t_network#1", "t_log#0"]
+    assert out.root_causes[0].findings == [
+        "t_resource#0",
+        "t_network#0",
+        "t_network#1",
+        "t_log#0",
+    ]
 
 
 def test_deterministic_entity_graph_needs_hard_cross_domain_link():
@@ -132,22 +158,33 @@ def test_summary_is_rewritten_from_validated_facts():
     """摘要是 deterministic 渲染：同一组证据重复运行时措辞稳定且不消耗解码 token。"""
     upstream = {
         "t_resource": {
-            "findings": [{
-                "severity": "high",
-                "evidence": ["proc:4242"],
-                "detail": "proc:4242: comm=demo-svc; cpu_pct=99.0; pid=4242",
-            }]
+            "findings": [
+                {
+                    "severity": "high",
+                    "evidence": ["proc:4242"],
+                    "detail": "proc:4242: comm=demo-svc; cpu_pct=99.0; pid=4242",
+                }
+            ]
         },
         "t_disk": {
-            "findings": [{
-                "severity": "high",
-                "evidence": ["disk:/data"],
-                "detail": "disk:/data: mount=/data; use_pct=100.0",
-            }]
+            "findings": [
+                {
+                    "severity": "high",
+                    "evidence": ["disk:/data"],
+                    "detail": "disk:/data: mount=/data; use_pct=100.0",
+                }
+            ]
         },
     }
     diagnosis = Diagnosis(
-        root_causes=[RootCause(id="rc1", summary="模型自由文本", findings=["t_resource#0", "t_disk#0"], confidence=0.8)]
+        root_causes=[
+            RootCause(
+                id="rc1",
+                summary="模型自由文本",
+                findings=["t_resource#0", "t_disk#0"],
+                confidence=0.8,
+            )
+        ]
     )
 
     out = DiagnoserAgent("diagnoser")._rewrite_summaries(
@@ -160,37 +197,63 @@ def test_summary_is_rewritten_from_validated_facts():
 def test_action_budget_leaves_room_for_independent_disk_cause():
     """建议命令总数有限，但不能让第一个复合根因占满预算、丢掉磁盘根因核对命令。"""
     upstream = {
-        "t_resource": {"findings": [{
-            "severity": "high",
-            "evidence": ["proc:4242"],
-            "detail": "proc:4242: comm=demo-svc; pid=4242; unit=devin-remote",
-        }]},
-        "t_network": {"findings": [{
-            "severity": "medium",
-            "evidence": ["tcp:states"],
-            "detail": "tcp:states: close_wait=120",
-        }]},
-        "t_log": {"findings": [{
-            "severity": "high",
-            "evidence": ["log:t1"],
-            "detail": "log:t1: unit=demo-svc; count=89",
-        }]},
-        "t_disk": {"findings": [{
-            "severity": "high",
-            "evidence": ["disk:/data"],
-            "detail": "disk:/data: mount=/data; use_pct=100.0",
-        }]},
+        "t_resource": {
+            "findings": [
+                {
+                    "severity": "high",
+                    "evidence": ["proc:4242"],
+                    "detail": "proc:4242: comm=demo-svc; pid=4242; unit=devin-remote",
+                }
+            ]
+        },
+        "t_network": {
+            "findings": [
+                {
+                    "severity": "medium",
+                    "evidence": ["tcp:states"],
+                    "detail": "tcp:states: close_wait=120",
+                }
+            ]
+        },
+        "t_log": {
+            "findings": [
+                {
+                    "severity": "high",
+                    "evidence": ["log:t1"],
+                    "detail": "log:t1: unit=demo-svc; count=89",
+                }
+            ]
+        },
+        "t_disk": {
+            "findings": [
+                {
+                    "severity": "high",
+                    "evidence": ["disk:/data"],
+                    "detail": "disk:/data: mount=/data; use_pct=100.0",
+                }
+            ]
+        },
     }
     diagnosis = Diagnosis(
         root_causes=[
-            RootCause(id="rc1", summary="复合异常", findings=["t_resource#0", "t_network#0", "t_log#0"], confidence=0.8),
-            RootCause(id="rc2", summary="磁盘压力", findings=["t_disk#0"], confidence=0.8),
+            RootCause(
+                id="rc1",
+                summary="复合异常",
+                findings=["t_resource#0", "t_network#0", "t_log#0"],
+                confidence=0.8,
+            ),
+            RootCause(
+                id="rc2", summary="磁盘压力", findings=["t_disk#0"], confidence=0.8
+            ),
         ]
     )
 
     actions = DiagnoserAgent("diagnoser")._suggest_actions(diagnosis, upstream)
 
-    assert any(action.cmd.startswith("df -h /data") and action.for_ == "rc2" for action in actions)
+    assert any(
+        action.cmd.startswith("df -h /data") and action.for_ == "rc2"
+        for action in actions
+    )
 
 
 def test_approve_merges_review_notes_into_diagnosis(tmp_path):
@@ -259,7 +322,7 @@ def test_mount_nested_error_path_joins_same_deterministic_group():
 
 
 def test_unrelated_error_path_does_not_join_mount_group():
-    """路径不在挂载内就不能硬合并； containment 之外仍避免猜因果。"""
+    """路径不在挂载内就不能硬合并；containment 之外仍避免猜因果。"""
     upstream = {
         "t_disk": {
             "findings": [{"severity": "high", "evidence": ["disk:/data"]}],
@@ -316,7 +379,10 @@ def test_single_domain_noise_is_observation_when_cross_domain_cause_exists():
                 {"severity": "high", "evidence": ["proc:1"]},
                 {"severity": "high", "evidence": ["proc:2"]},
             ],
-            "evidence_map": {"proc:1": ["pid:1", "unit:demo-svc"], "proc:2": ["pid:2", "unit:vllm"]},
+            "evidence_map": {
+                "proc:1": ["pid:1", "unit:demo-svc"],
+                "proc:2": ["pid:2", "unit:vllm"],
+            },
         },
         "t_network": {
             "findings": [{"severity": "high", "evidence": ["port:80"]}],

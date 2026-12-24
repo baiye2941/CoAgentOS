@@ -67,7 +67,9 @@ def sequence(events: list[dict], *, limit: int = DEFAULT_LIMIT) -> str:
             )
 
     if drawn > 0 and drawn == limit:
-        lines.append(f"    Note over {names[0] if names else '?'}: 已达 {limit} 条上限，后续消息未绘制")
+        lines.append(
+            f"    Note over {names[0] if names else '?'}: 已达 {limit} 条上限，后续消息未绘制"
+        )
     return "\n".join(lines)
 
 
@@ -106,7 +108,12 @@ def gantt(events: list[dict], *, title: str = "SysDoctor 任务时间线") -> st
     for msg_id, span in spans.items():
         by_agent[owners.get(msg_id, "unknown")].append((msg_id, span))
 
-    lines = ["gantt", f"    title {_safe(title)}", "    dateFormat x", "    axisFormat %s"]
+    lines = [
+        "gantt",
+        f"    title {_safe(title)}",
+        "    dateFormat x",
+        "    axisFormat %s",
+    ]
     for agent in sorted(by_agent):
         lines.append(f"    section {_safe(agent)}")
         for msg_id, (began, ended) in by_agent[agent]:
@@ -115,11 +122,18 @@ def gantt(events: list[dict], *, title: str = "SysDoctor 任务时间线") -> st
             start_ms = max(0, round((began - start_base) * 1000))
             duration_ms = max(1, round((end_ts - began) * 1000))
             label = f"任务 #{msg_id}" + ("（未结束）" if unfinished else "")
-            lines.append(f"    {label} :{_TASK_PREFIX}{msg_id}, {start_ms}, {duration_ms}ms")
+            lines.append(
+                f"    {label} :{_TASK_PREFIX}{msg_id}, {start_ms}, {duration_ms}ms"
+            )
     return "\n".join(lines)
 
 
-def render(events: list[dict], *, title: str = "SysDoctor 任务时间线", limit: int = DEFAULT_LIMIT) -> str:
+def render(
+    events: list[dict],
+    *,
+    title: str = "SysDoctor 任务时间线",
+    limit: int = DEFAULT_LIMIT,
+) -> str:
     events = select_run(events)
     return (
         "# trace 可视化\n\n"
@@ -145,11 +159,18 @@ def render_file(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="把 trace.jsonl 画成 Mermaid 时序图与甘特图")
+    parser = argparse.ArgumentParser(
+        description="把 trace.jsonl 画成 Mermaid 时序图与甘特图"
+    )
     parser.add_argument("trace", help="trace.jsonl 路径")
     parser.add_argument("-o", "--out", help="输出 .md 路径；省略则打印到屏幕")
     parser.add_argument("--title", default="SysDoctor 任务时间线", help="甘特图标题")
-    parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help=f"时序图消息上限（默认 {DEFAULT_LIMIT}）")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=DEFAULT_LIMIT,
+        help=f"时序图消息上限（默认 {DEFAULT_LIMIT}）",
+    )
     args = parser.parse_args(argv)
     text = render_file(args.trace, args.out, title=args.title, limit=args.limit)
     if not args.out:

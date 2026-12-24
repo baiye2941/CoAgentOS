@@ -15,7 +15,9 @@ from pathlib import Path
 from typing import Any
 
 _DEFAULT_REPO_ROOT = Path(__file__).resolve().parents[2]
-_DEFAULT_COAGENT_DIR = Path(os.environ.get("COAGENT_DIR") or (_DEFAULT_REPO_ROOT / ".coagent"))
+_DEFAULT_COAGENT_DIR = Path(
+    os.environ.get("COAGENT_DIR") or (_DEFAULT_REPO_ROOT / ".coagent")
+)
 DEFAULT_PLAYBOOK_PATH = _DEFAULT_COAGENT_DIR / "playbook.json"
 
 
@@ -36,7 +38,9 @@ class PlaybookStore:
             if custom_pb:
                 self.path = Path(custom_pb)
             else:
-                coagent_dir = Path(os.environ.get("COAGENT_DIR") or (_DEFAULT_REPO_ROOT / ".coagent"))
+                coagent_dir = Path(
+                    os.environ.get("COAGENT_DIR") or (_DEFAULT_REPO_ROOT / ".coagent")
+                )
                 self.path = coagent_dir / "playbook.json"
         self.max_entries = max(1, int(max_entries))
         self.half_life_s = max(1.0, float(half_life_days) * 86400.0)
@@ -129,7 +133,9 @@ class PlaybookStore:
         if not clean_tip:
             raise ValueError("playbook tip 不能为空")
         ts = time.time() if now is None else float(now)
-        key = (entry_id or f"{clean_domain}:{evidence_key or clean_tip[:48]}").strip()[:96]
+        key = (entry_id or f"{clean_domain}:{evidence_key or clean_tip[:48]}").strip()[
+            :96
+        ]
 
         with self._lock:
             existing = self._entries.get(key)
@@ -154,7 +160,9 @@ class PlaybookStore:
                     **existing,
                     "domain": clean_domain,
                     "tip": clean_tip,
-                    "evidence_key": str(evidence_key or existing.get("evidence_key") or "")[:64],
+                    "evidence_key": str(
+                        evidence_key or existing.get("evidence_key") or ""
+                    )[:64],
                     "hits": int(existing.get("hits", 0)) + (1 if helpful else 0),
                     "misses": int(existing.get("misses", 0)) + (0 if helpful else 1),
                     "confidence": max(0.05, min(0.99, new_conf)),
@@ -184,7 +192,10 @@ class PlaybookStore:
         with self._lock:
             scored: list[tuple[float, float, dict[str, Any]]] = []
             for entry in self._entries.values():
-                if clean_domain and str(entry.get("domain", "")).lower() != clean_domain:
+                if (
+                    clean_domain
+                    and str(entry.get("domain", "")).lower() != clean_domain
+                ):
                     continue
                 eff = self._effective_confidence(entry, ts)
                 if eff < min_confidence:

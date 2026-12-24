@@ -8,6 +8,8 @@ import threading
 import time
 from typing import Any, ClassVar
 
+from tools.sysprobe import client
+
 from sysdoctor_core.bus import Bus, Msg
 from sysdoctor_core.llm import _estimate_tokens, chat_json
 from sysdoctor_core.schemas import (
@@ -18,7 +20,6 @@ from sysdoctor_core.schemas import (
     Findings,
     SeverityReport,
 )
-from tools.sysprobe import client
 
 _STOP_KIND = "__stop__"
 _ANALYST_ARGS = ("target", "since")
@@ -28,7 +29,9 @@ _FOCUS_TOKEN_RE = re.compile(r"[a-zA-Z0-9_./:-]{2,}|[\u4e00-\u9fff]{2,}")
 class BaseAgent:
     """独立收信线程基类；子类仅需实现 handle()。"""
 
-    def __init__(self, name: str, bus: Bus | None = None, *, timeout: float = 120.0, chat_fn=None) -> None:
+    def __init__(
+        self, name: str, bus: Bus | None = None, *, timeout: float = 120.0, chat_fn=None
+    ) -> None:
         # 参数顺序 name 在前以兼容 Cerebrum AgentRunner(agent_class(agent_name))
         self.name = name
         self.bus = bus if bus is not None else Bus(os.devnull)
@@ -47,7 +50,9 @@ class BaseAgent:
             return self._thread
         # copy_context 让 caller 线程绑定的 LLM 遥测 ContextVar 透传至 agent 工作线程
         ctx = contextvars.copy_context()
-        thread = threading.Thread(target=ctx.run, args=(self.serve,), name=self.name, daemon=True)
+        thread = threading.Thread(
+            target=ctx.run, args=(self.serve,), name=self.name, daemon=True
+        )
         self._thread = thread
         thread.start()
         self.bus.log("agent_start", name=self.name)
@@ -136,7 +141,9 @@ class AnalystAgent(BaseAgent):
         if msg.kind == "ask":
             answer, dropped = self.answer(msg.body, data, allowed)
             if dropped:
-                self.bus.log("evidence_dropped", name=self.name, evidence_dropped=dropped)
+                self.bus.log(
+                    "evidence_dropped", name=self.name, evidence_dropped=dropped
+                )
             return answer.model_dump()
 
         _, omitted_ids = self._bounded_anomaly_ids(data)
@@ -168,7 +175,9 @@ class AnalystAgent(BaseAgent):
         latency_ms = round((time.perf_counter() - started) * 1000.0, 2)
         ok = client.check(data)
         is_replay = bool(
-            client.current_replay() if hasattr(client, "current_replay") else client.REPLAY
+            client.current_replay()
+            if hasattr(client, "current_replay")
+            else client.REPLAY
         )
         self.bus.log(
             "probe_done",
@@ -210,7 +219,9 @@ class AnalystAgent(BaseAgent):
         focused["items"] = focused_items
         hidden = len(data.get("items") or []) - len(focused_items)
 
-        rendered, pack_stats = self.pack_context(task, focused, max_chars=6000, drop_samples=True)
+        rendered, pack_stats = self.pack_context(
+            task, focused, max_chars=6000, drop_samples=True
+        )
         self.bus.log("context_packed", name=self.name, sub=self.SUB, **pack_stats)
         user = rendered + (
             f"\n【输入视图】已省略 {hidden} 条非异常 items；你只需给列出的 anomalies 定级。"
@@ -254,15 +265,20 @@ class AnalystAgent(BaseAgent):
         found = self._call_chat_json(
             self.name,
             self.SYSTEM,
-            rendered + "\n\n这是一次追问。请输出 Answer JSON：answer 用一两句话回答 question；evidence 只列本次探针输出中真实出现的 id，没有就留空。",
+            rendered
+            + "\n\n这是一次追问。请输出 Answer JSON：answer 用一两句话回答 question；evidence 只列本次探针输出中真实出现的 id，没有就留空。",
             Answer,
             temperature=0.0,
             max_tokens=300,
         )
         good = [eid for eid in found.evidence if eid in allowed]
-        return found.model_copy(update={"evidence": good}), len(found.evidence) - len(good)
+        return found.model_copy(update={"evidence": good}), len(found.evidence) - len(
+            good
+        )
 
-    def validate_evidence(self, found: Findings, allowed: set[str], data: dict | None = None) -> tuple[Findings, dict]:
+    def validate_evidence(
+        self, found: Findings, allowed: set[str], data: dict | None = None
+    ) -> tuple[Findings, dict]:
         """剔除不在 allowed 白名单中的证据与重复项；零发现时保持 status='ok'。"""
         kept: list[Finding] = []
         stats = {"findings_dropped": 0, "evidence_dropped": 0, "duplicates_dropped": 0}
@@ -282,7 +298,11 @@ class AnalystAgent(BaseAgent):
 
             detail = self._detail_for(good, data or {}, _index=index)
             title = self._title_for(good, data or {}, _index=index) or item.title
-            kept.append(item.model_copy(update={"evidence": good, "detail": detail, "title": title}))
+            kept.append(
+                item.model_copy(
+                    update={"evidence": good, "detail": detail, "title": title}
+                )
+            )
 
         clean = found.model_copy(update={"findings": kept})
         # status 表示分析链路是否成功，不代表主机是否健康
@@ -299,11 +319,17 @@ class AnalystAgent(BaseAgent):
         }
 
     @staticmethod
-    def _title_for(evidence: list[str], data: dict, *, _index: dict[str, dict] | None = None) -> str:
+    def _title_for(
+        evidence: list[str], data: dict, *, _index: dict[str, dict] | None = None
+    ) -> str:
         items = _index if _index is not None else AnalystAgent._items_by_id(data)
         first = items.get(evidence[0], {}) if evidence else {}
         if "mount" in first:
-            metric = "inode" if float(first.get("inode_pct") or 0) > float(first.get("use_pct") or 0) else "空间"
+            metric = (
+                "inode"
+                if float(first.get("inode_pct") or 0) > float(first.get("use_pct") or 0)
+                else "空间"
+            )
             return f"{first['mount']} {metric}使用率异常"
         if "pid" in first:
             return f"{first.get('comm', '未知进程')} 进程资源异常"
@@ -320,7 +346,9 @@ class AnalystAgent(BaseAgent):
         return ""
 
     @staticmethod
-    def _detail_for(evidence: list[str], data: dict, *, _index: dict[str, dict] | None = None) -> str:
+    def _detail_for(
+        evidence: list[str], data: dict, *, _index: dict[str, dict] | None = None
+    ) -> str:
         items = _index if _index is not None else AnalystAgent._items_by_id(data)
         chunks = []
         for eid in evidence:
@@ -371,7 +399,9 @@ class AnalystAgent(BaseAgent):
     @staticmethod
     def _canonical_json(obj: Any) -> str:
         """确定性紧凑 JSON（sort_keys=True），最大化 vLLM 前缀 KV 缓存命中稳定性。"""
-        return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return json.dumps(
+            obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
 
     @staticmethod
     def _focus_tokens(task: dict) -> set[str]:
@@ -385,14 +415,20 @@ class AnalystAgent(BaseAgent):
             samples = out.pop("samples")
             if "sample" not in out and isinstance(samples, list) and samples:
                 out["sample"] = str(samples[0])[:160]
-        if drop_samples and isinstance(out.get("sample"), str) and len(out["sample"]) > 160:
+        if (
+            drop_samples
+            and isinstance(out.get("sample"), str)
+            and len(out["sample"]) > 160
+        ):
             out["sample"] = out["sample"][:160]
         if drop_entities and "entities" in out:
             out.pop("entities", None)
         return out
 
     @classmethod
-    def _item_tier(cls, item: Any, target: str, anomalies: set[str], focus_tokens: set[str]) -> int:
+    def _item_tier(
+        cls, item: Any, target: str, anomalies: set[str], focus_tokens: set[str]
+    ) -> int:
         """计算证据项裁剪优先级：0=target 命中，1=anomaly，2=focus/question 关键词命中，3=普通项。"""
         if not isinstance(item, dict):
             return 3
@@ -407,7 +443,9 @@ class AnalystAgent(BaseAgent):
                 if isinstance(val, (str, int, float)):
                     haystack_parts.append(str(val))
                 elif isinstance(val, list):
-                    haystack_parts.extend(str(x) for x in val[:16] if isinstance(x, (str, int, float)))
+                    haystack_parts.extend(
+                        str(x) for x in val[:16] if isinstance(x, (str, int, float))
+                    )
             haystack = " ".join(haystack_parts).lower()
             if any(tok in haystack for tok in focus_tokens):
                 return 2
@@ -519,7 +557,11 @@ class AnalystAgent(BaseAgent):
         packed_chars = len(evidence_text) + len(raw_task)
         raw_tok = _estimate_tokens(raw_evidence + raw_task)
         packed_tok = _estimate_tokens(evidence_text + raw_task)
-        saved_pct = round((raw_chars - packed_chars) / raw_chars * 100.0, 2) if raw_chars else 0.0
+        saved_pct = (
+            round((raw_chars - packed_chars) / raw_chars * 100.0, 2)
+            if raw_chars
+            else 0.0
+        )
 
         rendered = (
             f"任务：{raw_task}\n\n"

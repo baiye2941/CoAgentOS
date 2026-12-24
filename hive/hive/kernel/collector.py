@@ -16,14 +16,15 @@
 
 from __future__ import annotations
 
-# dataclass：采集参数。
-from dataclasses import dataclass
 # threading：后台采集线程 + 错误列表锁。
 import threading
-# time：Event.wait 控制轮询间隔。
-import time
+
 # Callable：fetch_factory 的类型。
-from typing import Callable
+from collections.abc import Callable
+
+# time：Event.wait 控制轮询间隔。
+# dataclass：采集参数。
+from dataclasses import dataclass
 
 # make_url_fetcher：复用压测器的抓取/解析逻辑，不重复写 urllib。
 from hive.bench.metrics import make_url_fetcher
@@ -80,8 +81,7 @@ def metrics_url_for(spec: ReplicaSpec) -> str:
         return spec.metrics_url
 
     base = spec.base_url.rstrip("/")
-    if base.endswith("/v1"):
-        base = base[: -len("/v1")]
+    base = base.removesuffix("/v1")
     return base + "/metrics"
 
 
@@ -96,7 +96,8 @@ class ReplicaCollector:
         self,
         registry: ReplicaRegistry,
         config: CollectorConfig | None = None,
-        fetch_factory: Callable[[ReplicaSpec], Callable[[], dict[str, float]]] | None = None,
+        fetch_factory: Callable[[ReplicaSpec], Callable[[], dict[str, float]]]
+        | None = None,
     ) -> None:
         """构造采集器，此时**还没有开始轮询**。
 

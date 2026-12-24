@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
 """One-click resumable model downloader supporting ModelScope and Hugging Face.
 
-All caches and downloads stay inside the repository's `.coagent/` directory
-(overridable via `COAGENT_DIR` / `COAGENT_MODELS_DIR`), avoiding pollution of
-system drives (C: on Windows) or shared cloud home directories.
-
-Implementation note: uses streaming resumable HTTP via `requests` directly
-(no mandatory `huggingface_hub` or `modelscope` SDK dependency), with retry
-backoff, strict path/repo validation, size + SHA-256 integrity checks, and
-atomic manifest commits.
+Caches and downloads stay inside the repository's `.coagent/` directory
+(overridable via `COAGENT_DIR` / `COAGENT_MODELS_DIR`). Downloads use streaming
+resumable HTTP with size + SHA-256 integrity checks and atomic manifest commits;
+no `huggingface_hub` / `modelscope` SDK dependency.
 """
 
 from __future__ import annotations
@@ -19,16 +15,18 @@ import json
 import os
 import re
 import shutil
-import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import quote
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 COAGENT_DIR = Path(os.environ.get("COAGENT_DIR") or (REPO_ROOT / ".coagent"))
-DEFAULT_MODELS_DIR = Path(os.environ.get("COAGENT_MODELS_DIR") or (COAGENT_DIR / "models"))
+DEFAULT_MODELS_DIR = Path(
+    os.environ.get("COAGENT_MODELS_DIR") or (COAGENT_DIR / "models")
+)
 DEFAULT_CACHE_DIR = COAGENT_DIR / "cache"
 CATALOG_PATH = Path(__file__).resolve().parent / "model_catalog.json"
 
@@ -125,8 +123,7 @@ def _normalize_sha256(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     s = value.strip().lower()
-    if s.startswith("sha256:"):
-        s = s[7:]
+    s = s.removeprefix("sha256:")
     return s if _SHA256_RE.match(s) else ""
 
 
@@ -238,7 +235,9 @@ def _http_get_json_with_retry(
             resp = requests.get(url, headers=headers, timeout=timeout)
             if resp.status_code in _RETRY_STATUS_CODES and attempt + 1 < _MAX_RETRIES:
                 ra = resp.headers.get("Retry-After", "")
-                delay = min(float(ra), 30.0) if ra.isdigit() else min(2.0 ** attempt, 16.0)
+                delay = (
+                    min(float(ra), 30.0) if ra.isdigit() else min(2.0**attempt, 16.0)
+                )
                 _sleep_cancellable(delay, cancel_check)
                 continue
             resp.raise_for_status()
@@ -253,7 +252,7 @@ def _http_get_json_with_retry(
             last_exc = exc
             if attempt + 1 >= _MAX_RETRIES:
                 raise
-            _sleep_cancellable(min(2.0 ** attempt, 16.0), cancel_check)
+            _sleep_cancellable(min(2.0**attempt, 16.0), cancel_check)
     if last_exc:
         raise last_exc
     raise RuntimeError(f"请求失败: {url}")
@@ -373,13 +372,30 @@ def _download_file_resumable(
 
         on_progress(resume_from, 0)
         try:
-            with requests.get(url, headers=req_headers, stream=True, timeout=timeout, allow_redirects=True) as resp:
-                if resp.status_code == 416 and expected_size > 0 and resume_from == expected_size:
+            with requests.get(
+                url,
+                headers=req_headers,
+                stream=True,
+                timeout=timeout,
+                allow_redirects=True,
+            ) as resp:
+                if (
+                    resp.status_code == 416
+                    and expected_size > 0
+                    and resume_from == expected_size
+                ):
                     downloaded = resume_from
                 else:
-                    if resp.status_code in _RETRY_STATUS_CODES and attempt + 1 < _MAX_RETRIES:
+                    if (
+                        resp.status_code in _RETRY_STATUS_CODES
+                        and attempt + 1 < _MAX_RETRIES
+                    ):
                         ra = resp.headers.get("Retry-After", "")
-                        delay = min(float(ra), 30.0) if ra.isdigit() else min(2.0 ** attempt, 16.0)
+                        delay = (
+                            min(float(ra), 30.0)
+                            if ra.isdigit()
+                            else min(2.0**attempt, 16.0)
+                        )
                         _sleep_cancellable(delay, cancel_check)
                         continue
                     resp.raise_for_status()
@@ -408,27 +424,31 @@ def _download_file_resumable(
             last_exc = exc
             if attempt + 1 >= _MAX_RETRIES:
                 raise
-            _sleep_cancellable(min(2.0 ** attempt, 16.0), cancel_check)
+            _sleep_cancellable(min(2.0**attempt, 16.0), cancel_check)
             continue
 
         actual_size = part.stat().st_size if part.exists() else 0
         if expected_size > 0 and actual_size != expected_size:
-            err = ValueError(f"文件长度不匹配 ({dest.name}): 实得 {actual_size} 字节，期望 {expected_size} 字节")
+            err = ValueError(
+                f"文件长度不匹配 ({dest.name}): 实得 {actual_size} 字节，期望 {expected_size} 字节"
+            )
             if actual_size > expected_size:
                 part.unlink(missing_ok=True)
             last_exc = err
             if attempt + 1 < _MAX_RETRIES:
-                _sleep_cancellable(min(2.0 ** attempt, 16.0), cancel_check)
+                _sleep_cancellable(min(2.0**attempt, 16.0), cancel_check)
                 continue
             raise err
 
         actual_sha = _sha256_file(part, cancel_check)
         if expected_sha256 and actual_sha != expected_sha256:
             part.unlink(missing_ok=True)
-            err = ValueError(f"SHA-256 校验失败 ({dest.name}): 实得 {actual_sha[:12]}…，期望 {expected_sha256[:12]}…")
+            err = ValueError(
+                f"SHA-256 校验失败 ({dest.name}): 实得 {actual_sha[:12]}…，期望 {expected_sha256[:12]}…"
+            )
             last_exc = err
             if attempt + 1 < _MAX_RETRIES:
-                _sleep_cancellable(min(2.0 ** attempt, 16.0), cancel_check)
+                _sleep_cancellable(min(2.0**attempt, 16.0), cancel_check)
                 continue
             raise err
 
@@ -442,7 +462,9 @@ def _download_file_resumable(
 
 def _write_manifest_atomic(out_dir: Path, manifest: dict[str, Any]) -> Path:
     dest = out_dir / MANIFEST_NAME
-    fd, tmp_name = tempfile.mkstemp(prefix=".manifest_", suffix=".tmp", dir=str(out_dir))
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".manifest_", suffix=".tmp", dir=str(out_dir)
+    )
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
@@ -467,13 +489,19 @@ def verify_model_dir(
     warnings: list[str] = []
 
     if not root.exists() or not root.is_dir():
-        return {"ok": False, "path": str(root), "errors": [f"目录不存在: {root}"], "warnings": []}
+        return {
+            "ok": False,
+            "path": str(root),
+            "errors": [f"目录不存在: {root}"],
+            "warnings": [],
+        }
 
-    part_files = sorted(str(p.relative_to(root)).replace("\\", "/") for p in root.rglob("*.part"))
+    part_files = sorted(
+        str(p.relative_to(root)).replace("\\", "/") for p in root.rglob("*.part")
+    )
     if part_files:
         errors.append(f"存在未完成的临时分片文件 (.part): {', '.join(part_files[:5])}")
 
-    # 1. config.json 必须存在且为合法 JSON
     cfg_path = root / "config.json"
     if not cfg_path.exists():
         errors.append("缺少 config.json")
@@ -483,7 +511,6 @@ def verify_model_dir(
         except Exception as exc:
             errors.append(f"config.json 解析失败: {exc}")
 
-    # 2. tokenizer.json 必须存在且为合法 JSON
     tok_path = root / "tokenizer.json"
     if not tok_path.exists():
         errors.append("缺少 tokenizer.json")
@@ -493,7 +520,6 @@ def verify_model_dir(
         except Exception as exc:
             errors.append(f"tokenizer.json 解析失败: {exc}")
 
-    # 3. 校验 model.safetensors.index.json 声明的所有分片均存在且非空
     idx_path = root / "model.safetensors.index.json"
     checked_shards = 0
     if idx_path.exists():
@@ -517,13 +543,16 @@ def verify_model_dir(
         except Exception as exc:
             errors.append(f"model.safetensors.index.json 解析失败: {exc}")
     else:
-        weights = list(root.glob("*.safetensors")) + list(root.glob("*.bin")) + list(root.glob("*.gguf"))
+        weights = (
+            list(root.glob("*.safetensors"))
+            + list(root.glob("*.bin"))
+            + list(root.glob("*.gguf"))
+        )
         non_empty = [w for w in weights if w.stat().st_size > 0]
         checked_shards = len(non_empty)
         if not non_empty:
             errors.append("未找到任何非空权重文件 (*.safetensors / *.bin / *.gguf)")
 
-    # 4. 校验 .coagent_manifest.json 中记录的文件长度与 SHA-256
     manifest_path = root / MANIFEST_NAME
     manifest_checked = 0
     if manifest_path.exists():
@@ -531,7 +560,9 @@ def verify_model_dir(
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             entries = manifest.get("files") or []
             if not isinstance(entries, list) or not entries:
-                warnings.append(f"{MANIFEST_NAME} 未包含逐文件 SHA-256 清单（可能为旧版下载产物）")
+                warnings.append(
+                    f"{MANIFEST_NAME} 未包含逐文件 SHA-256 清单（可能为旧版下载产物）"
+                )
             else:
                 for entry in entries:
                     rel = _validate_remote_relpath(str(entry.get("path") or ""))
@@ -543,15 +574,24 @@ def verify_model_dir(
                     exp_size = int(entry.get("size") or 0)
                     actual_size = fp.stat().st_size
                     if exp_size > 0 and actual_size != exp_size:
-                        errors.append(f"文件长度不匹配 ({rel}): 实得 {actual_size}，期望 {exp_size}")
+                        errors.append(
+                            f"文件长度不匹配 ({rel}): 实得 {actual_size}，期望 {exp_size}"
+                        )
                         continue
                     exp_sha = _normalize_sha256(entry.get("sha256"))
                     if check_hashes and exp_sha:
                         actual_sha = _sha256_file(fp, cancel_check)
                         if actual_sha != exp_sha:
-                            errors.append(f"SHA-256 不匹配 ({rel}): 实得 {actual_sha[:12]}…，期望 {exp_sha[:12]}…")
+                            errors.append(
+                                f"SHA-256 不匹配 ({rel}): 实得 {actual_sha[:12]}…，期望 {exp_sha[:12]}…"
+                            )
         except InterruptedError:
-            return {"ok": False, "path": str(root), "errors": ["校验已取消"], "warnings": warnings}
+            return {
+                "ok": False,
+                "path": str(root),
+                "errors": ["校验已取消"],
+                "warnings": warnings,
+            }
         except Exception as exc:
             errors.append(f"{MANIFEST_NAME} 解析或校验失败: {exc}")
     else:
@@ -590,14 +630,24 @@ def download_model(
         emit({"ev": "error", "message": msg})
         return {"status": "error", "error": msg, "source": source}
 
-    out_dir = Path(target_dir) if target_dir else (_get_models_dir() / slugify_repo(repo_id))
+    out_dir = (
+        Path(target_dir) if target_dir else (_get_models_dir() / slugify_repo(repo_id))
+    )
     endpoint = {
         "huggingface": "https://huggingface.co",
         "hf-mirror": "https://hf-mirror.com",
         "modelscope": "https://www.modelscope.cn",
     }.get(source, "https://www.modelscope.cn")
 
-    emit({"ev": "start", "repo": repo_id, "source": source, "target": str(out_dir), "message": f"解析 {source}: {repo_id}"})
+    emit(
+        {
+            "ev": "start",
+            "repo": repo_id,
+            "source": source,
+            "target": str(out_dir),
+            "message": f"解析 {source}: {repo_id}",
+        }
+    )
 
     # 先拉取并校验文件清单与磁盘空间，全部通过后才创建 out_dir，避免产生空孤儿目录
     try:
@@ -639,11 +689,21 @@ def download_model(
             "file_count": len(files),
             "total_gb": round(total_bytes / (1024**3), 2),
             "files": [
-                {"path": f["path"], "size_mb": round(f["size"] / 1024**2, 2), "has_sha256": bool(f["sha256"])}
+                {
+                    "path": f["path"],
+                    "size_mb": round(f["size"] / 1024**2, 2),
+                    "has_sha256": bool(f["sha256"]),
+                }
                 for f in files
             ],
         }
-        emit({"ev": "done", **summary, "message": f"预检完成：{len(files)} 个文件，共 {summary['total_gb']} GB"})
+        emit(
+            {
+                "ev": "done",
+                **summary,
+                "message": f"预检完成：{len(files)} 个文件，共 {summary['total_gb']} GB",
+            }
+        )
         return summary
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -653,13 +713,17 @@ def download_model(
     started = time.monotonic()
     last_emit = 0.0
 
-    def report_progress(file_rel: str, current_file_bytes: int, delta_wire: int) -> None:
+    def report_progress(
+        file_rel: str, current_file_bytes: int, delta_wire: int
+    ) -> None:
         nonlocal session_wire_bytes, last_emit
         file_done_bytes[file_rel] = current_file_bytes
         session_wire_bytes += delta_wire
         downloaded_total = sum(file_done_bytes.values())
         now = time.monotonic()
-        if now - last_emit >= 0.25 or (total_bytes > 0 and downloaded_total >= total_bytes):
+        if now - last_emit >= 0.25 or (
+            total_bytes > 0 and downloaded_total >= total_bytes
+        ):
             last_emit = now
             elapsed = max(now - started, 0.05)
             speed_mb_s = (session_wire_bytes / (1024**2)) / elapsed
@@ -697,7 +761,13 @@ def download_model(
                     "expected_sha256": item["sha256"],
                 }
             )
-            emit({"ev": "file_done", "file": item["path"], "message": f"完成并校验 {item['path']}"})
+            emit(
+                {
+                    "ev": "file_done",
+                    "file": item["path"],
+                    "message": f"完成并校验 {item['path']}",
+                }
+            )
     except InterruptedError:
         msg = "下载已暂停/取消，再次执行将自动断点续传"
         emit({"ev": "error", "message": msg})
@@ -720,15 +790,27 @@ def download_model(
     }
     _write_manifest_atomic(out_dir, manifest)
 
-    verify_res = verify_model_dir(out_dir, check_hashes=False, cancel_check=cancel_check)
+    verify_res = verify_model_dir(
+        out_dir, check_hashes=False, cancel_check=cancel_check
+    )
     if not verify_res["ok"]:
         msg = "完整性校验未通过: " + "; ".join(verify_res["errors"])
         emit({"ev": "error", "message": msg})
-        return {"status": "error", "error": msg, "target": str(out_dir), "verify": verify_res}
+        return {
+            "status": "error",
+            "error": msg,
+            "target": str(out_dir),
+            "verify": verify_res,
+        }
 
     manifest["verified"] = True
     _write_manifest_atomic(out_dir, manifest)
-    result = {"status": "done", "target": str(out_dir), "verify": verify_res, **manifest}
+    result = {
+        "status": "done",
+        "target": str(out_dir),
+        "verify": verify_res,
+        **manifest,
+    }
     emit({"ev": "done", **result, "message": f"下载并校验完成：{out_dir}"})
     return result
 
@@ -737,25 +819,46 @@ def main() -> int:
     catalog = load_catalog()
     default_id = catalog.get("default_model_id") or "qwen3-8b-awq"
 
-    parser = argparse.ArgumentParser(description="CoAgentOS 一键模型下载器（ModelScope / Hugging Face / HF-Mirror）")
-    parser.add_argument("model", nargs="?", default=default_id, help="目录 ID 或 HF/MS 仓名（如 Qwen/Qwen3-8B-AWQ）")
+    parser = argparse.ArgumentParser(
+        description="CoAgentOS 一键模型下载器（ModelScope / Hugging Face / HF-Mirror）"
+    )
+    parser.add_argument(
+        "model",
+        nargs="?",
+        default=default_id,
+        help="目录 ID 或 HF/MS 仓名（如 Qwen/Qwen3-8B-AWQ）",
+    )
     parser.add_argument(
         "--source",
         choices=["modelscope", "huggingface", "hf-mirror"],
         default="modelscope",
         help="下载源，国内默认推荐 modelscope",
     )
-    parser.add_argument("--target", default="", help="保存目录（默认 <repo>/.coagent/models/<slug>）")
+    parser.add_argument(
+        "--target", default="", help="保存目录（默认 <repo>/.coagent/models/<slug>）"
+    )
     parser.add_argument(
         "--token",
-        default=os.environ.get("HF_TOKEN") or os.environ.get("MODELSCOPE_API_TOKEN") or "",
+        default=os.environ.get("HF_TOKEN")
+        or os.environ.get("MODELSCOPE_API_TOKEN")
+        or "",
         help="可选访问令牌",
     )
     parser.add_argument("--list", action="store_true", help="列出预置模型目录")
-    parser.add_argument("--dry-run", action="store_true", help="仅检查仓库文件列表与大小，不下载权重")
-    parser.add_argument("--verify", default="", help="校验指定本地模型目录完整性与 SHA-256")
-    parser.add_argument("--no-hash", action="store_true", help="与 --verify 联用：仅校验结构与大小，跳过重算 SHA-256")
-    parser.add_argument("--jsonl", action="store_true", help="输出 JSONL 进度事件（供 Studio 调用）")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="仅检查仓库文件列表与大小，不下载权重"
+    )
+    parser.add_argument(
+        "--verify", default="", help="校验指定本地模型目录完整性与 SHA-256"
+    )
+    parser.add_argument(
+        "--no-hash",
+        action="store_true",
+        help="与 --verify 联用：仅校验结构与大小，跳过重算 SHA-256",
+    )
+    parser.add_argument(
+        "--jsonl", action="store_true", help="输出 JSONL 进度事件（供 Studio 调用）"
+    )
     args = parser.parse_args()
 
     if args.list:

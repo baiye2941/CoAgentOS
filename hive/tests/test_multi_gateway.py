@@ -9,7 +9,6 @@ import urllib.error
 import urllib.request
 
 import pytest
-
 from hive.bench.mock_server import MockConfig, create_server
 from hive.gateway.config import GatewayConfig, load_replicas
 from hive.gateway.server import (
@@ -28,7 +27,9 @@ def _base_url(server) -> str:
 
 def _admission() -> AdmissionController:
     return AdmissionController(
-        AdmissionConfig(max_inflight=4, min_free_kv_blocks=0, rate_per_s=1000, burst=1000)
+        AdmissionConfig(
+            max_inflight=4, min_free_kv_blocks=0, rate_per_s=1000, burst=1000
+        )
     )
 
 
@@ -100,7 +101,9 @@ def test_routes_by_capability():
             total_kv_blocks=1000,
         ),
     ]
-    server, _ = create_gateway_server(port=0, config=_config(specs), admission=_admission())
+    server, _ = create_gateway_server(
+        port=0, config=_config(specs), admission=_admission()
+    )
     try:
         server.replica_registry.update("chat", free_kv_blocks=1000, healthy=True)
         server.replica_registry.update("json", free_kv_blocks=1000, healthy=True)
@@ -130,13 +133,27 @@ def test_routes_by_load():
     idle_server, _ = create_server(port=0, config=MockConfig(tokens=4, delay_ms=1.0))
     busy_server, _ = create_server(port=0, config=MockConfig(tokens=8, delay_ms=1.0))
     specs = [
-        ReplicaSpec(name="idle", base_url=_base_url(idle_server), capabilities=frozenset({"chat"})),
-        ReplicaSpec(name="busy", base_url=_base_url(busy_server), capabilities=frozenset({"chat"})),
+        ReplicaSpec(
+            name="idle",
+            base_url=_base_url(idle_server),
+            capabilities=frozenset({"chat"}),
+        ),
+        ReplicaSpec(
+            name="busy",
+            base_url=_base_url(busy_server),
+            capabilities=frozenset({"chat"}),
+        ),
     ]
-    server, _ = create_gateway_server(port=0, config=_config(specs), admission=_admission())
+    server, _ = create_gateway_server(
+        port=0, config=_config(specs), admission=_admission()
+    )
     try:
-        server.replica_registry.update("idle", free_kv_blocks=1000, inflight=0, healthy=True)
-        server.replica_registry.update("busy", free_kv_blocks=1000, inflight=10, healthy=True)
+        server.replica_registry.update(
+            "idle", free_kv_blocks=1000, inflight=0, healthy=True
+        )
+        server.replica_registry.update(
+            "busy", free_kv_blocks=1000, inflight=10, healthy=True
+        )
 
         status, body = _post(server, _payload())
 
@@ -161,12 +178,27 @@ def test_prefix_affinity_routes_to_cached_replica():
     prefix = prefix_hash_from_payload(payload)
 
     specs = [
-        ReplicaSpec(name="cached", base_url=_base_url(cached_server), capabilities=frozenset({"chat"})),
-        ReplicaSpec(name="cold", base_url=_base_url(cold_server), capabilities=frozenset({"chat"})),
+        ReplicaSpec(
+            name="cached",
+            base_url=_base_url(cached_server),
+            capabilities=frozenset({"chat"}),
+        ),
+        ReplicaSpec(
+            name="cold",
+            base_url=_base_url(cold_server),
+            capabilities=frozenset({"chat"}),
+        ),
     ]
-    server, _ = create_gateway_server(port=0, config=_config(specs), admission=_admission())
+    server, _ = create_gateway_server(
+        port=0, config=_config(specs), admission=_admission()
+    )
     try:
-        server.replica_registry.update("cached", free_kv_blocks=1000, healthy=True, prefix_hashes=frozenset({prefix}))
+        server.replica_registry.update(
+            "cached",
+            free_kv_blocks=1000,
+            healthy=True,
+            prefix_hashes=frozenset({prefix}),
+        )
         server.replica_registry.update("cold", free_kv_blocks=1000, healthy=True)
 
         status, body = _post(server, payload)
@@ -195,7 +227,9 @@ def test_successful_forward_records_prefix_for_next_route():
             total_kv_blocks=1000,
         )
     ]
-    server, _ = create_gateway_server(port=0, config=_config(specs), admission=_admission())
+    server, _ = create_gateway_server(
+        port=0, config=_config(specs), admission=_admission()
+    )
     try:
         server.replica_registry.update("solo", free_kv_blocks=1000, healthy=True)
 
@@ -234,7 +268,9 @@ def test_routes_by_model():
             total_kv_blocks=1000,
         ),
     ]
-    server, _ = create_gateway_server(port=0, config=_config(specs), admission=_admission())
+    server, _ = create_gateway_server(
+        port=0, config=_config(specs), admission=_admission()
+    )
     try:
         server.replica_registry.update("small", free_kv_blocks=1000, healthy=True)
         server.replica_registry.update("big", free_kv_blocks=1000, healthy=True)
@@ -262,7 +298,9 @@ def test_no_healthy_replica_returns_503():
             total_kv_blocks=1000,
         )
     ]
-    server, _ = create_gateway_server(port=0, config=_config(specs), admission=_admission())
+    server, _ = create_gateway_server(
+        port=0, config=_config(specs), admission=_admission()
+    )
     try:
         status, body = _post(server, _payload())
 
@@ -470,5 +508,7 @@ def test_capability_and_prefix_helpers():
     assert capability_from_payload({}) == "chat"
 
     payload = _payload(system="same")
-    assert prefix_hash_from_payload(payload) == prefix_hash_from_payload(_payload(system="same"))
+    assert prefix_hash_from_payload(payload) == prefix_hash_from_payload(
+        _payload(system="same")
+    )
     assert prefix_hash_from_payload(_payload()) == ""

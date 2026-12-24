@@ -61,7 +61,7 @@ else
   PY="$REPO_ROOT/.venv/bin/python"
 fi
 
-# 从 model_catalog.json 精确解析 repo / served_name / 按源区分的 vLLM 参数（不再使用 ls -dt 猜测目录）
+# 从 model_catalog.json 解析 repo / served_name / 按源区分的 vLLM 参数，不猜测模型目录
 RESOLVED_FILE="$(mktemp "$TMPDIR/coagent_model_resolve.XXXXXX")"
 "$PY" - "$REPO_ROOT/scripts/model_catalog.json" "$MODEL_ID" "$MODEL_SOURCE" "$MODELS_DIR" > "$RESOLVED_FILE" <<'PY'
 import json

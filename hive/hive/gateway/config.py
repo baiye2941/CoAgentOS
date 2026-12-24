@@ -8,6 +8,7 @@ from __future__ import annotations
 
 # json：从 --replicas-json 文件读副本列表 / 写回动态注册结果。
 import json
+
 # os.replace：原子替换配置文件，避免写一半进程退出留下坏 JSON。
 import os
 from dataclasses import dataclass
@@ -182,7 +183,9 @@ def load_replicas(path: str) -> tuple[ReplicaSpec, ...]:
     return tuple(specs)
 
 
-def save_replicas(path: str, specs: list[ReplicaSpec] | tuple[ReplicaSpec, ...]) -> None:
+def save_replicas(
+    path: str, specs: list[ReplicaSpec] | tuple[ReplicaSpec, ...]
+) -> None:
     """把副本列表写回 JSON（原子替换）。
 
     参数

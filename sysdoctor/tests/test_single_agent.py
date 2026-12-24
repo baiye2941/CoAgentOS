@@ -9,7 +9,12 @@ def test_single_agent_filters_fabricated_evidence():
     """真实证据保留、伪造证据和悬空 action 剔除，对齐多智能体护栏。"""
     found = SingleDiagnosis(
         root_causes=[
-            SingleCause(id="rc1", summary="真实", evidence=["disk:/var", "bogus"], confidence=0.8),
+            SingleCause(
+                id="rc1",
+                summary="真实",
+                evidence=["disk:/var", "bogus"],
+                confidence=0.8,
+            ),
             SingleCause(id="rc2", summary="伪造", evidence=["bogus"], confidence=0.8),
         ],
         actions=[Action(cmd="df -h /var", purpose="确认", for_="rc1")],
@@ -37,7 +42,14 @@ def test_single_agent_run_once_uses_one_model_call(monkeypatch):
     def fake_chat(*args, **kwargs):
         calls.append(args)
         return SingleDiagnosis(
-            root_causes=[SingleCause(id="rc1", summary="组合故障", evidence=["proc:4242", "disk:/var", "log:t1"], confidence=0.9)]
+            root_causes=[
+                SingleCause(
+                    id="rc1",
+                    summary="组合故障",
+                    evidence=["proc:4242", "disk:/var", "log:t1"],
+                    confidence=0.9,
+                )
+            ]
         )
 
     monkeypatch.setattr(run_single_agent, "chat_json", fake_chat)

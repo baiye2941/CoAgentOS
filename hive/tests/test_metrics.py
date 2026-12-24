@@ -7,7 +7,6 @@
 import time
 
 import pytest
-
 from hive.bench.metrics import (
     MetricsSampler,
     parse_prometheus,

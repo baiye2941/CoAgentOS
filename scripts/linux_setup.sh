@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # CoAgentOS Linux 一键自动检测与部署脚本（支持 RTX 3050 Ti 4GB / RTX 3050 8GB / 4060 / T4 / 4090 / A100）
-# 特性：幂等执行、默认仅写工作区 .coagent/、支持 --dry-run、自动选择 PyTorch CUDA wheel 与本地推理引擎。
 set -euo pipefail
 
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -83,7 +82,6 @@ run_cmd() {
   fi
 }
 
-# 1. 检测 Linux 发行版与包管理器
 DISTRO="Linux"
 PKG_MGR="unknown"
 if [[ -r /etc/os-release ]]; then
@@ -97,7 +95,6 @@ elif command -v pacman >/dev/null 2>&1; then
   PKG_MGR="pacman"
 fi
 
-# 2. 检测 Python 3.10/3.11（优先复用 uv 或 python3.11）
 PY_INIT="$(command -v python3.11 || command -v python3.10 || command -v python3 || true)"
 if [[ -z "$PY_INIT" ]]; then
   echo "[ERROR] 未检测到 python3，请先用 $PKG_MGR 安装 python3.11。" >&2
@@ -105,7 +102,6 @@ if [[ -z "$PY_INIT" ]]; then
 fi
 PY_VER="$("$PY_INIT" -c 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")')"
 
-# 3. 检测 NVIDIA GPU、显存、CUDA 版本与推荐后端
 GPU_NAME="none"
 VRAM_MB=0
 CUDA_VER=""
@@ -147,7 +143,6 @@ if [[ "$VRAM_MB" -gt 0 ]]; then
   fi
 fi
 
-# 4. 自动选择推理后端与默认合规模型
 CHOSEN_BACKEND="$BACKEND"
 if [[ "$PROFILE" == "cloud" ]]; then
   CHOSEN_BACKEND="cloud"
@@ -204,7 +199,6 @@ run_cmd mkdir -p "$UV_CACHE_DIR" "$PIP_CACHE_DIR" "$HF_HOME" "$MODELSCOPE_CACHE"
   "$XDG_CACHE_HOME" "$TRITON_CACHE_DIR" "$VLLM_CACHE_ROOT" "$TMPDIR" \
   "$COAGENT_DIR/models" "$COAGENT_DIR/logs" "$COAGENT_DIR/aios-root"
 
-# 5. 安装工作区隔离环境（uv 优先，自动确保 pip 存在）
 run_cmd "$PY_INIT" "$REPO_ROOT/scripts/setup_env.py" --mode studio
 
 VENV_PY="$COAGENT_DIR/venv/bin/python"
@@ -212,7 +206,7 @@ if [[ -x "$REPO_ROOT/.venv/bin/python" ]]; then
   VENV_PY="$REPO_ROOT/.venv/bin/python"
 fi
 
-# 6. 可选编译 Rust 探针 sysprobe-rs（绝不未授权静默安装 rustup）
+# 可选编译 Rust 探针 sysprobe-rs；未经 --install-rust 授权不静默安装 rustup
 if command -v cargo >/dev/null 2>&1; then
   echo "[sysprobe] 检测到 cargo，按需编译 release 二进制..."
   if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -234,7 +228,7 @@ else
   echo "[sysprobe] 未检测到 cargo，跳过编译（可加 --install-rust 安装后编译，或继续使用回放模式）。"
 fi
 
-# 7. 写入 .env.local (0600) 与 AIOS config.yaml（安全保留既有 LLM_API_KEY 与调度策略，不 source 执行）
+# 写入 .env.local (0600) 与 config.yaml：保留既有 LLM_API_KEY 与调度策略，读取时不做 source 执行
 ENV_FILE="$REPO_ROOT/.env.local"
 EXISTING_API_KEY=""
 EXISTING_SCHEDULER_POLICY=""
@@ -287,7 +281,6 @@ fi
 run_cmd "$VENV_PY" "$REPO_ROOT/scripts/setup_env.py" --render-only \
   --model "$SERVED_NAME" --base-url "$LLM_BASE_URL" --storage-dir "$COAGENT_DIR/aios-root"
 
-# 8. 给出对应引擎启动建议
 if [[ "$CHOSEN_BACKEND" == "ollama" ]]; then
   echo "[HINT] 检测到低显存/入门显卡 ($GPU_PRESET)，推荐 Ollama q8_0 KV Cache："
   echo "       OLLAMA_KV_CACHE_TYPE=q8_0 OLLAMA_FLASH_ATTENTION=1 ollama serve"
@@ -298,10 +291,8 @@ elif [[ "$CHOSEN_BACKEND" == "vllm" ]]; then
   echo "       MODEL_ID=$MODEL_ID MODEL_SOURCE=$MODEL_SOURCE bash scripts/launch_gpu_stack.sh"
 fi
 
-# 9. 运行配置校验
 run_cmd "$VENV_PY" "$REPO_ROOT/scripts/setup_env.py" --validate || true
 
-# 10. 可选启动 Studio
 if [[ "$SKIP_START" -eq 1 || "$DRY_RUN" -eq 1 ]]; then
   echo "[OK] 安装/预演流程结束。手动启动 Studio: bash scripts/launch_studio.sh"
   exit 0

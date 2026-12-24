@@ -7,19 +7,41 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sysdoctor_core import trace2mermaid as t2m  # noqa: E402
+from sysdoctor_core import trace2mermaid as t2m
 
 
 def _events() -> list[dict]:
     return [
         {"ts": 1000.0, "ev": "agent_start", "name": "planner"},
         {"ts": 1001.0, "ev": "agent_start", "name": "storage_analyst"},
-        {"ts": 1002.0, "ev": "msg", "id": 1, "frm": "planner", "to": "storage_analyst", "kind": "task", "reply_to": None},
+        {
+            "ts": 1002.0,
+            "ev": "msg",
+            "id": 1,
+            "frm": "planner",
+            "to": "storage_analyst",
+            "kind": "task",
+            "reply_to": None,
+        },
         {"ts": 1003.0, "ev": "task_start", "id": 1, "frm": "planner", "kind": "task"},
         {"ts": 1005.0, "ev": "board_put", "task_id": "t1"},
-        {"ts": 1103.0, "ev": "msg", "id": 2, "frm": "storage_analyst", "to": "planner", "kind": "task_reply", "reply_to": 1},
+        {
+            "ts": 1103.0,
+            "ev": "msg",
+            "id": 2,
+            "frm": "storage_analyst",
+            "to": "planner",
+            "kind": "task_reply",
+            "reply_to": 1,
+        },
         {"ts": 1103.5, "ev": "task_end", "id": 1, "status": "ok"},
-        {"ts": 1104.0, "ev": "evidence_dropped", "name": "storage_analyst", "findings_dropped": 1, "evidence_dropped": 2},
+        {
+            "ts": 1104.0,
+            "ev": "evidence_dropped",
+            "name": "storage_analyst",
+            "findings_dropped": 1,
+            "evidence_dropped": 2,
+        },
     ]
 
 
@@ -39,7 +61,15 @@ def test_sequence_renders_evidence_dropped_as_note():
 
 def test_sequence_hides_internal_stop_message():
     events = _events() + [
-        {"ts": 1105.0, "ev": "msg", "id": 3, "frm": "storage_analyst", "to": "storage_analyst", "kind": "__stop__", "reply_to": None},
+        {
+            "ts": 1105.0,
+            "ev": "msg",
+            "id": 3,
+            "frm": "storage_analyst",
+            "to": "storage_analyst",
+            "kind": "__stop__",
+            "reply_to": None,
+        },
     ]
     text = t2m.sequence(events)
     assert "__stop__" not in text
@@ -67,7 +97,10 @@ def test_gantt_marks_unfinished_task():
 
 def test_render_file_writes_both_diagrams(tmp_path):
     trace = tmp_path / "trace.jsonl"
-    trace.write_text("\n".join(json.dumps(e, ensure_ascii=False) for e in _events()), encoding="utf-8")
+    trace.write_text(
+        "\n".join(json.dumps(e, ensure_ascii=False) for e in _events()),
+        encoding="utf-8",
+    )
     out = tmp_path / "trace.md"
     text = t2m.render_file(str(trace), str(out))
     assert "sequenceDiagram" in text
@@ -78,14 +111,46 @@ def test_render_file_writes_both_diagrams(tmp_path):
 def test_render_ignores_older_runs_in_appended_trace():
     old = [
         {"ts": 1.0, "ev": "run_start"},
-        {"ts": 1.1, "ev": "msg", "id": 1, "frm": "user", "to": "old_planner", "kind": "job", "reply_to": None},
-        {"ts": 1.2, "ev": "msg", "id": 2, "frm": "old_planner", "to": "user", "kind": "job_reply", "reply_to": 1},
+        {
+            "ts": 1.1,
+            "ev": "msg",
+            "id": 1,
+            "frm": "user",
+            "to": "old_planner",
+            "kind": "job",
+            "reply_to": None,
+        },
+        {
+            "ts": 1.2,
+            "ev": "msg",
+            "id": 2,
+            "frm": "old_planner",
+            "to": "user",
+            "kind": "job_reply",
+            "reply_to": 1,
+        },
         {"ts": 1.3, "ev": "run_end"},
     ]
     new = [
         {"ts": 2.0, "ev": "run_start"},
-        {"ts": 2.1, "ev": "msg", "id": 3, "frm": "user", "to": "planner", "kind": "job", "reply_to": None},
-        {"ts": 2.2, "ev": "msg", "id": 4, "frm": "planner", "to": "user", "kind": "job_reply", "reply_to": 3},
+        {
+            "ts": 2.1,
+            "ev": "msg",
+            "id": 3,
+            "frm": "user",
+            "to": "planner",
+            "kind": "job",
+            "reply_to": None,
+        },
+        {
+            "ts": 2.2,
+            "ev": "msg",
+            "id": 4,
+            "frm": "planner",
+            "to": "user",
+            "kind": "job_reply",
+            "reply_to": 3,
+        },
         {"ts": 2.3, "ev": "run_end"},
     ]
     text = t2m.render(old + new)

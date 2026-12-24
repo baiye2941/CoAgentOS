@@ -82,7 +82,14 @@ class Bus:
         with self._lock:
             if not m.id:
                 m.id = next(self._ids)
-        self.log("msg", id=m.id, frm=m.sender, to=m.receiver, kind=m.kind, reply_to=m.reply_to)
+        self.log(
+            "msg",
+            id=m.id,
+            frm=m.sender,
+            to=m.receiver,
+            kind=m.kind,
+            reply_to=m.reply_to,
+        )
         with self._lock:
             slot = self._wait.get(m.reply_to) if m.reply_to is not None else None
             if slot is None:
@@ -118,7 +125,9 @@ class Bus:
                 self._wait.pop(msg_id, None)
 
     def reply(self, req: Msg, body: dict) -> int:
-        return self.send(Msg(req.receiver, req.sender, req.kind + "_reply", body, reply_to=req.id))
+        return self.send(
+            Msg(req.receiver, req.sender, req.kind + "_reply", body, reply_to=req.id)
+        )
 
     def recv(self, name: str, timeout: float | None = None) -> Msg:
         with self._lock:

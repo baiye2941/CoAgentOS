@@ -23,21 +23,28 @@ from __future__ import annotations
 
 # argparse：命令行入口。
 import argparse
+
 # json：请求/响应编解码。
 import json
+
 # threading：HTTP 服务线程。
 import threading
+
 # time：CLI 主循环的 sleep。
 import time
+
 # urllib：转发到网关/真实 AIOS，标准库足够。
 import urllib.error
 import urllib.request
+
 # dataclass：适配层配置。
 from dataclasses import dataclass
-# Any：JSON 字典类型。
-from typing import Any
+
 # BaseHTTPRequestHandler / ThreadingHTTPServer：标准库 HTTP 服务。
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# Any：JSON 字典类型。
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -215,7 +222,7 @@ def openai_to_aios_envelope(openai_body: dict[str, Any]) -> dict[str, Any]:
 class AiosAdapterHandler(BaseHTTPRequestHandler):
     """处理 `/query`，把 LLM 查询转发到 Hive 网关。"""
 
-    def log_message(self, format: str, *args) -> None:  # noqa: A002 —— 沿用父类签名
+    def log_message(self, format: str, *args) -> None:
         return
 
     def do_GET(self) -> None:
@@ -316,7 +323,9 @@ class AiosAdapterHandler(BaseHTTPRequestHandler):
         """把 tool/storage/memory 查询原样转发给真正的 AIOS。"""
         config = self.server.adapter_config
         if not config.upstream_aios_url:
-            self._send_json(501, {"error": "upstream_aios_url 未配置，无法透传非 LLM 查询"})
+            self._send_json(
+                501, {"error": "upstream_aios_url 未配置，无法透传非 LLM 查询"}
+            )
             return
 
         url = f"{config.upstream_aios_url.rstrip('/')}/query"

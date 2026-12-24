@@ -59,7 +59,7 @@ def load_env_local(path: Path | None = None) -> dict[str, str]:
         if not line or line.startswith("#") or "=" not in line:
             continue
         if line.startswith("export "):
-            line = line[len("export "):].strip()
+            line = line[len("export ") :].strip()
         k, v = line.split("=", 1)
         k = k.strip()
         v = v.strip()
@@ -82,7 +82,9 @@ def _yaml_quote(value: str) -> str:
 def _atomic_write_secret(target: Path, content: str) -> None:
     """Atomically write config file and restrict permissions to 0600 on POSIX."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=".aios_cfg_", suffix=".tmp", dir=str(target.parent))
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=".aios_cfg_", suffix=".tmp", dir=str(target.parent)
+    )
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
@@ -110,9 +112,25 @@ def render_aios_config(
     writes atomically, and enforces `0600` permissions on POSIX.
     """
     env_vals = load_env_local()
-    llm_model = model or os.environ.get("LLM_MODEL") or env_vals.get("LLM_MODEL") or DEFAULT_MODEL_SERVED
-    llm_base = base_url or os.environ.get("LLM_BASE_URL") or env_vals.get("LLM_BASE_URL") or "http://127.0.0.1:8091/v1"
-    llm_key = api_key if api_key is not None else (os.environ.get("LLM_API_KEY") or env_vals.get("LLM_API_KEY") or "sk-local")
+    llm_model = (
+        model
+        or os.environ.get("LLM_MODEL")
+        or env_vals.get("LLM_MODEL")
+        or DEFAULT_MODEL_SERVED
+    )
+    llm_base = (
+        base_url
+        or os.environ.get("LLM_BASE_URL")
+        or env_vals.get("LLM_BASE_URL")
+        or "http://127.0.0.1:8091/v1"
+    )
+    llm_key = (
+        api_key
+        if api_key is not None
+        else (
+            os.environ.get("LLM_API_KEY") or env_vals.get("LLM_API_KEY") or "sk-local"
+        )
+    )
 
     text = TEMPLATE_PATH.read_text(encoding="utf-8")
     replacements = {
@@ -168,7 +186,11 @@ def _probe_python_version(cmd: list[str]) -> tuple[tuple[int, int] | None, str]:
     """Return ((major, minor), executable_path) for a candidate Python command."""
     try:
         proc = subprocess.run(
-            [*cmd, "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}|{sys.executable}')"],
+            [
+                *cmd,
+                "-c",
+                "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}|{sys.executable}')",
+            ],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -213,13 +235,19 @@ def _find_python_310_311() -> tuple[list[str] | None, str]:
 
 def _ensure_pip_in_venv(py_bin: Path, uv: str | None, env: dict[str, str]) -> None:
     """Guarantee `pip` is importable inside the target venv (required by Cerebrum)."""
-    chk = subprocess.run([str(py_bin), "-c", "import pip"], capture_output=True, check=False)
+    chk = subprocess.run(
+        [str(py_bin), "-c", "import pip"], capture_output=True, check=False
+    )
     if chk.returncode == 0:
         return
     if uv:
-        subprocess.run([uv, "pip", "install", "--python", str(py_bin), "pip"], env=env, check=True)
+        subprocess.run(
+            [uv, "pip", "install", "--python", str(py_bin), "pip"], env=env, check=True
+        )
     else:
-        subprocess.run([str(py_bin), "-m", "ensurepip", "--upgrade"], env=env, check=True)
+        subprocess.run(
+            [str(py_bin), "-m", "ensurepip", "--upgrade"], env=env, check=True
+        )
 
 
 def _write_windows_ascii_pth(venv_dir: Path) -> None:
@@ -246,7 +274,9 @@ def _write_windows_ascii_pth(venv_dir: Path) -> None:
         "for p in ('Cerebrum', 'hive', 'sysdoctor') "
         "if os.path.isdir(os.path.join(_r, p))]\n"
     )
-    (sp / "_coagent_paths.pth").write_bytes(line.encode("ascii", errors="backslashreplace"))
+    (sp / "_coagent_paths.pth").write_bytes(
+        line.encode("ascii", errors="backslashreplace")
+    )
 
 
 def install_studio(env: dict[str, str]) -> int:
@@ -254,7 +284,15 @@ def install_studio(env: dict[str, str]) -> int:
     uv = shutil.which("uv")
     venv_dir = COAGENT_DIR / "venv"
     py_bin = venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    studio_pkgs = ["pip", "pydantic>=2.7.0", "requests", "PyYAML", "fastapi", "uvicorn", "pytest"]
+    studio_pkgs = [
+        "pip",
+        "pydantic>=2.7.0",
+        "requests",
+        "PyYAML",
+        "fastapi",
+        "uvicorn",
+        "pytest",
+    ]
 
     if py_bin.exists():
         ver, exe = _probe_python_version([str(py_bin)])
@@ -270,10 +308,18 @@ def install_studio(env: dict[str, str]) -> int:
         if uv:
             target_py = py_desc.split(" ", 1)[1].strip("()") if py_desc else "3.11"
             try:
-                subprocess.run([uv, "venv", str(venv_dir), "--python", target_py], env=env, check=True)
+                subprocess.run(
+                    [uv, "venv", str(venv_dir), "--python", target_py],
+                    env=env,
+                    check=True,
+                )
             except subprocess.CalledProcessError:
                 if target_py != "3.10":
-                    subprocess.run([uv, "venv", str(venv_dir), "--python", "3.10"], env=env, check=True)
+                    subprocess.run(
+                        [uv, "venv", str(venv_dir), "--python", "3.10"],
+                        env=env,
+                        check=True,
+                    )
                 else:
                     raise
         else:
@@ -288,22 +334,52 @@ def install_studio(env: dict[str, str]) -> int:
 
         ver, _ = _probe_python_version([str(py_bin)])
         if not ver or not ((3, 10) <= ver < (3, 12)):
-            print(f"[FAIL] 新建虚拟环境 Python 版本 {ver} 不在 [3.10, 3.12) 范围内。", file=sys.stderr)
+            print(
+                f"[FAIL] 新建虚拟环境 Python 版本 {ver} 不在 [3.10, 3.12) 范围内。",
+                file=sys.stderr,
+            )
             return 1
 
     if uv:
-        subprocess.run([uv, "pip", "install", "--python", str(py_bin), *studio_pkgs], env=env, check=True)
         subprocess.run(
-            [uv, "pip", "install", "--python", str(py_bin), "--no-deps", "-e", "sysdoctor", "-e", "hive"],
+            [uv, "pip", "install", "--python", str(py_bin), *studio_pkgs],
+            env=env,
+            check=True,
+        )
+        subprocess.run(
+            [
+                uv,
+                "pip",
+                "install",
+                "--python",
+                str(py_bin),
+                "--no-deps",
+                "-e",
+                "sysdoctor",
+                "-e",
+                "hive",
+            ],
             cwd=REPO_ROOT,
             env=env,
             check=True,
         )
     else:
         _ensure_pip_in_venv(py_bin, None, env)
-        subprocess.run([str(py_bin), "-m", "pip", "install", *studio_pkgs], env=env, check=True)
         subprocess.run(
-            [str(py_bin), "-m", "pip", "install", "--no-deps", "-e", "sysdoctor", "-e", "hive"],
+            [str(py_bin), "-m", "pip", "install", *studio_pkgs], env=env, check=True
+        )
+        subprocess.run(
+            [
+                str(py_bin),
+                "-m",
+                "pip",
+                "install",
+                "--no-deps",
+                "-e",
+                "sysdoctor",
+                "-e",
+                "hive",
+            ],
             cwd=REPO_ROOT,
             env=env,
             check=True,
@@ -320,7 +396,10 @@ def install_full(env: dict[str, str]) -> int:
     """Install full AIOS workspace via `uv sync` and build `sysprobe-rs` when Cargo is present."""
     uv = shutil.which("uv")
     if not uv:
-        print("[FAIL] full 模式需要 uv，请先安装 uv：https://docs.astral.sh/uv/", file=sys.stderr)
+        print(
+            "[FAIL] full 模式需要 uv，请先安装 uv：https://docs.astral.sh/uv/",
+            file=sys.stderr,
+        )
         return 1
     subprocess.run([uv, "sync"], cwd=REPO_ROOT, env=env, check=True)
     if shutil.which("cargo"):
@@ -375,7 +454,6 @@ def validate_local_config(
     env_p = Path(env_path) if env_path else ENV_LOCAL
     checks: list[dict[str, str]] = []
 
-    # 1. `.env.local` 检查（存在性、CRLF、基本键格式）
     env_vals: dict[str, str] = {}
     if not env_p.exists():
         checks.append(
@@ -392,7 +470,11 @@ def validate_local_config(
         has_crlf = b"\r\n" in raw_env
         env_vals = load_env_local(env_p)
         env_status = "WARN" if has_crlf else "PASS"
-        env_detail = "检测到 CRLF 换行符（Linux `source .env.local` 可能报错）" if has_crlf else f"已加载 {len(env_vals)} 个配置键（LF）"
+        env_detail = (
+            "检测到 CRLF 换行符（Linux `source .env.local` 可能报错）"
+            if has_crlf
+            else f"已加载 {len(env_vals)} 个配置键（LF）"
+        )
         checks.append(
             {
                 "id": "env_local",
@@ -414,7 +496,6 @@ def validate_local_config(
                 }
             )
 
-    # 2. `config.yaml` 存在性、YAML 结构、端点 URL、存储目录可写性
     if not cfg_p.exists():
         checks.append(
             {
@@ -442,15 +523,28 @@ def validate_local_config(
                 }
             )
         if parsed is not None:
-            models = ((parsed.get("llms") or {}).get("models") or []) if isinstance(parsed, dict) else []
-            has_core_sections = isinstance(parsed, dict) and bool(models) and "storage" in parsed and "server" in parsed
+            models = (
+                ((parsed.get("llms") or {}).get("models") or [])
+                if isinstance(parsed, dict)
+                else []
+            )
+            has_core_sections = (
+                isinstance(parsed, dict)
+                and bool(models)
+                and "storage" in parsed
+                and "server" in parsed
+            )
             checks.append(
                 {
                     "id": "aios_config",
                     "label": "AIOS config.yaml",
                     "status": "PASS" if has_core_sections else "FAIL",
-                    "detail": "YAML 结构有效（llms/storage/server 齐全）" if has_core_sections else "缺少 llms.models / storage / server 必填段",
-                    "hint": "" if has_core_sections else "重新运行 python scripts/setup_env.py --render-config",
+                    "detail": "YAML 结构有效（llms/storage/server 齐全）"
+                    if has_core_sections
+                    else "缺少 llms.models / storage / server 必填段",
+                    "hint": ""
+                    if has_core_sections
+                    else "重新运行 python scripts/setup_env.py --render-config",
                 }
             )
             if models and isinstance(models[0], dict):
@@ -486,7 +580,11 @@ def validate_local_config(
                             "hint": "",
                         }
                     )
-            root_dir_s = str(((parsed.get("storage") or {}).get("root_dir")) or "").strip() if isinstance(parsed, dict) else ""
+            root_dir_s = (
+                str(((parsed.get("storage") or {}).get("root_dir")) or "").strip()
+                if isinstance(parsed, dict)
+                else ""
+            )
             if root_dir_s:
                 rd = Path(root_dir_s)
                 probe = rd
@@ -499,15 +597,23 @@ def validate_local_config(
                         "label": "AIOS 存储目录可写性",
                         "status": "PASS" if writable else "WARN",
                         "detail": f"{root_dir_s}（{'可写' if writable else '不可写或权限不足'}）",
-                        "hint": "" if writable else "重新渲染并将 storage.root_dir 指向工作区 .coagent/aios-root",
+                        "hint": ""
+                        if writable
+                        else "重新渲染并将 storage.root_dir 指向工作区 .coagent/aios-root",
                     }
                 )
 
     has_fail = any(c["status"] == "FAIL" for c in checks)
     has_warn = any(c["status"] == "WARN" for c in checks)
     overall = "blocked" if has_fail else ("warn" if has_warn else "ready")
-    first_issue = next((c for c in checks if c["status"] == "FAIL"), None) or next((c for c in checks if c["status"] == "WARN"), None)
-    next_action = first_issue.get("hint", "") if first_issue else "配置已就绪，可启动服务或执行端到端验证"
+    first_issue = next((c for c in checks if c["status"] == "FAIL"), None) or next(
+        (c for c in checks if c["status"] == "WARN"), None
+    )
+    next_action = (
+        first_issue.get("hint", "")
+        if first_issue
+        else "配置已就绪，可启动服务或执行端到端验证"
+    )
     return {"overall": overall, "checks": checks, "next_action": next_action}
 
 
@@ -524,7 +630,9 @@ def _detect_cuda_version_quick() -> str:
             timeout=5.0,
             check=False,
         )
-        m = re.search(r"CUDA(?:\s+UMD)?\s+Version:\s*([\d.]+)", proc.stdout or "", re.IGNORECASE)
+        m = re.search(
+            r"CUDA(?:\s+UMD)?\s+Version:\s*([\d.]+)", proc.stdout or "", re.IGNORECASE
+        )
         return m.group(1) if m else ""
     except Exception:
         return ""
@@ -541,14 +649,43 @@ def _write_env_local(values: dict[str, str], path: Path | None = None) -> Path:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="CoAgentOS 一键依赖配置与 AIOS 模板渲染")
-    parser.add_argument("--mode", choices=["studio", "full"], default="studio", help="studio=轻量调试/UI，full=完整 AIOS 环境")
-    parser.add_argument("--profile", choices=["local", "cloud"], default="", help="快速写入 local 或 cloud 预设参数")
-    parser.add_argument("--backend", choices=["auto", "vllm", "ollama", "llamacpp", "none"], default="auto", help="本地推理引擎预设")
-    parser.add_argument("--render-config", action="store_true", help="渲染 AIOS/aios/config/config.yaml")
-    parser.add_argument("--render-only", action="store_true", help="仅渲染 config.yaml（不安装依赖）")
-    parser.add_argument("--validate", action="store_true", help="校验 .env.local 与 AIOS config.yaml 并输出 JSON")
-    parser.add_argument("--verify-cuda", action="store_true", help="输出检测到的 CUDA 版本与对应 PyTorch wheel 索引")
+    parser = argparse.ArgumentParser(
+        description="CoAgentOS 一键依赖配置与 AIOS 模板渲染"
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["studio", "full"],
+        default="studio",
+        help="studio=轻量调试/UI，full=完整 AIOS 环境",
+    )
+    parser.add_argument(
+        "--profile",
+        choices=["local", "cloud"],
+        default="",
+        help="快速写入 local 或 cloud 预设参数",
+    )
+    parser.add_argument(
+        "--backend",
+        choices=["auto", "vllm", "ollama", "llamacpp", "none"],
+        default="auto",
+        help="本地推理引擎预设",
+    )
+    parser.add_argument(
+        "--render-config", action="store_true", help="渲染 AIOS/aios/config/config.yaml"
+    )
+    parser.add_argument(
+        "--render-only", action="store_true", help="仅渲染 config.yaml（不安装依赖）"
+    )
+    parser.add_argument(
+        "--validate",
+        action="store_true",
+        help="校验 .env.local 与 AIOS config.yaml 并输出 JSON",
+    )
+    parser.add_argument(
+        "--verify-cuda",
+        action="store_true",
+        help="输出检测到的 CUDA 版本与对应 PyTorch wheel 索引",
+    )
     parser.add_argument("--model", default="", help="覆盖 LLM_MODEL")
     parser.add_argument("--base-url", default="", help="覆盖 LLM_BASE_URL")
     parser.add_argument("--api-key", default=None, help="覆盖 LLM_API_KEY")
@@ -558,7 +695,11 @@ def main() -> int:
     if args.verify_cuda:
         cuda_ver = _detect_cuda_version_quick()
         wheel = detect_cuda_wheel_index(cuda_ver)
-        print(json.dumps({"cuda_version": cuda_ver, "wheel_index": wheel}, ensure_ascii=False))
+        print(
+            json.dumps(
+                {"cuda_version": cuda_ver, "wheel_index": wheel}, ensure_ascii=False
+            )
+        )
         return 0
 
     if args.validate:
@@ -577,7 +718,9 @@ def main() -> int:
             else:
                 resolved_base = "http://127.0.0.1:8091/v1"
         if not resolved_model:
-            resolved_model = "qwen3:4b" if args.backend == "ollama" else DEFAULT_MODEL_SERVED
+            resolved_model = (
+                "qwen3:4b" if args.backend == "ollama" else DEFAULT_MODEL_SERVED
+            )
     elif args.profile == "cloud":
         if not resolved_base:
             resolved_base = "https://dashscope.aliyuncs.com/compatible-mode/v1"

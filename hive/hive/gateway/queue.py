@@ -1,35 +1,21 @@
-"""网关内部排队：能赶上 deadline 就等，赶不上才拒。
+"""网关内部排队：请求先入队，由调度线程分批准入，能赶上 deadline 就等、赶不上才拒。
 
-为什么需要第二层队列
---------------------
-MVP 网关是"准入不过就 429"。这在突发流量下保护了引擎，但会把本来
-再等 300ms 就能完成的请求也拒掉。队列版把判断改成：
+相比"准入不过就 429"的 MVP 语义，排队层让只差几百毫秒的请求等到容量而不是直接
+拒绝；仍在 deadline 不够或客户端断开时快速失败。
 
-    1. 请求先进入网关队列（按优先级/到达顺序）；
-    2. 调度线程每次取一小批，逐个 `try_admit`；
-    3. 放行 → 通知 HTTP 线程去转发；
-    4. 在飞满 → 如果 deadline 还够，就放回队首继续等；
-    5. deadline 不够 → 429，让调用方降级/重试。
-
-关键取舍
---------
-`estimated_service_s` 是"一个请求大概要跑多久"的粗估（M0 c=16 约 12s）。
-它只用于判断"现在排队还来不来得及"，不参与准入本身。估得保守一点，
-宁可早拒，也不要把请求拖到 deadline 之后才失败——后者会浪费 GPU 算力。
+estimated_service_s 只用于判断"继续等是否还来得及"，不参与准入本身；宁可保守早拒，
+也不要拖到 deadline 之后才失败（浪费 GPU 算力）。
 """
 
 from __future__ import annotations
 
-# itertools.count：给每个排队请求生成递增 ID。
 import itertools
-# threading：调度线程、请求完成事件、统计锁。
 import threading
-# time.perf_counter：单调时钟，deadline/等待时间都用它。
+
+# perf_counter：单调时钟，deadline 与等待计时不受系统时间调整影响。
 import time
-# dataclass：配置、结果、统计都用它，少写样板代码。
+from collections.abc import Callable
 from dataclasses import dataclass, field
-# Callable：free_kv_blocks 的注入类型。
-from typing import Callable
 
 from hive.kernel.admission import AdmissionController
 from hive.kernel.scheduler import AdaptiveBatcher, ModelRequest, Priority
@@ -37,31 +23,20 @@ from hive.kernel.scheduler import AdaptiveBatcher, ModelRequest, Priority
 
 @dataclass(frozen=True)
 class QueueConfig:
-    """网关队列的参数。
+    """网关队列参数；每个取值都直接影响延迟与吞吐。
 
-    字段说明
-    --------
-    max_wait_ms : float
-        没有 `X-Hive-Deadline-Ms` 时的默认最长排队时间。
-        30s 的依据：sysdoctor 一次分析类子任务在 c=8 约 29s，
-        再长就应该让调用方降级，而不是继续占着队列。
-    estimated_service_s : float
-        没有 `max_tokens` 时的兜底服务时间（秒）。
-        M0 c=16 的 128 token E2E 约 11.8s，取 12s。
-        注意：真实 sysdoctor 是 600 token 输出，c=16 约 52s；
-        固定 12s 会低估，所以正常请求改用 `estimate_service_s(max_tokens)`。
-    ttft_ms : float
-        该并发档位下的首 token 延迟（毫秒）。M0 c=16 的 P50 TTFT≈374ms，
-        取 400ms 作为保守起点。换模型/换引擎/换并发都要重测。
-    tpot_ms : float
-        每个输出 token 的解码时间（毫秒）。M0 c=16 的 TPOT≈84.6ms，
-        取 84ms。它决定“600 token 输出”为什么会是 50s 量级。
-    dispatch_interval_ms : float
-        调度线程的轮询间隔。5ms 比 T4 的单步（24–85ms）小一个量级，
-        不会成为额外延迟，又不会空转烧 CPU。
-    max_queue_depth : int
-        网关内最多允许多少个请求排队。超过就 `queue_full` 快速失败，
-        防止进程内存被无限增长的队列打爆。
+    max_wait_ms=30000          无 X-Hive-Deadline-Ms 时的默认最长排队时间；
+                               sysdoctor 一次分析类子任务在 c=8 约 29s，再长应由
+                               调用方降级，而不是继续占队列。
+    estimated_service_s=12     无 max_tokens 时的兜底服务时间（M0 c=16 的 128
+                               token E2E 约 11.8s）。真实 600 token 输出在 c=16
+                               约 52s，故正常请求用 estimate_service_s(max_tokens)。
+    ttft_ms=400                首 token 延迟（M0 c=16 P50 TTFT≈374ms，取保守值）。
+    tpot_ms=84                 每输出 token 的解码时间（M0 c=16 TPOT≈84.6ms）。
+    dispatch_interval_ms=5     调度轮询间隔，比 T4 单步（24–85ms）小一个量级，
+                               不增加延迟也不空转烧 CPU。
+    max_queue_depth=256        排队上限，超过即 queue_full 快速失败，防止进程内存
+                               被无限增长的队列打爆。
     """
 
     max_wait_ms: float = 30000.0
@@ -87,24 +62,11 @@ class QueueConfig:
             raise ValueError("max_queue_depth 必须 >= 1")
 
     def estimate_service_s(self, max_tokens: int) -> float:
-        """按输出长度估算一个请求的服务时间（秒）。
+        """按输出长度估算服务时间（秒）：TTFT + max_tokens × TPOT。
 
-        参数
-        ----
-        max_tokens : int
-            请求体里的输出上限；<=0 表示未知，退回 `estimated_service_s`。
-
-        返回
-        ----
-        float
-            估算秒数。公式是纯线性模型：`TTFT + 输出 token 数 × TPOT`。
-            它忽略了输入长度对 prefill 的影响，所以长 prompt 场景仍偏乐观；
-            但比固定 12s 更接近真实，足够回答“现在排队还来不来得及”。
-
-        为什么不用 `est_tokens`：
-            `est_tokens` 是输入 + 输出，而 TPOT 只作用于输出。
-            用总 token 乘 TPOT 会把输入重复计费，600 token 输出会被估成
-            更大；用 max_tokens 语义更清楚。
+        max_tokens <= 0（未知）时退回 estimated_service_s。线性模型忽略了输入
+        prefill 的影响，长 prompt 场景偏乐观，但足以回答"继续等是否来得及"。
+        不用 est_tokens 估算：它包含输入，乘 TPOT 会把输入重复计费。
         """
         if max_tokens <= 0:
             return self.estimated_service_s
@@ -115,17 +77,9 @@ class QueueConfig:
 class QueueOutcome:
     """一个排队请求的最终结果。
 
-    字段说明
-    --------
-    allowed : bool
-        True 表示已经拿到准入名额，调用方去转发；False 表示拒绝。
-    reason : str
-        ok / deadline_exceeded / queue_full / cancelled / shutting_down /
-        timeout，或 AdmissionDecision 的拒绝原因。
-    retry_after_ms : int
-        仅拒绝时有意义；网关写进 Retry-After。
-    wait_ms : float
-        从入队到放行的等待时间（毫秒），仅放行时有意义。
+    reason：ok / deadline_exceeded / queue_full / cancelled / shutting_down /
+    timeout，或 AdmissionDecision 的拒绝原因。retry_after_ms 仅拒绝时有意义
+    （写入 Retry-After），wait_ms 为入队到放行的毫秒数（仅放行时有意义）。
     """
 
     allowed: bool
@@ -136,17 +90,11 @@ class QueueOutcome:
 
 @dataclass
 class QueuedRequest:
-    """一次排队中的请求，HTTP 线程和调度线程通过它交接结果。
+    """一次排队中的请求，HTTP 线程与调度线程通过它交接结果。
 
-    状态机
-    ------
-        waiting → allowed（拿到名额）
-        waiting → rejected（deadline/queue_full/cancelled/...）
-        waiting → cancelled（客户端超时/断开）
-
-    为什么用 Event 而不是 Condition：
-        每个请求只等一次结果，Event 的语义更窄、更不容易写错；
-        `wait(timeout)` 还能顺便兜住"调度线程挂掉"的极端情况。
+    状态机：waiting → allowed / rejected / cancelled。
+    用 Event 而非 Condition：每个请求只等一次结果，语义更窄、更不易写错，
+    wait(timeout) 还能兜住调度线程挂死的极端情况。
     """
 
     request_id: str
@@ -163,11 +111,8 @@ class QueuedRequest:
     def resolve(self, outcome: QueueOutcome) -> bool:
         """写入最终结果并唤醒等待线程；重复 resolve 只认第一次。
 
-        返回
-        ----
-        bool
-            True 表示本次写入生效；False 表示已经有结果（例如刚好被 cancel），
-            调用方需要据此处理"名额已拿到但请求已取消"的竞态。
+        返回 True 表示本次写入生效；False 表示已有结果（如已被 cancel），
+        调用方需据此处理"名额已拿到但请求已取消"的竞态。
         """
         with self._lock:
             if self._outcome is not None:
@@ -194,13 +139,7 @@ class QueuedRequest:
         return self._event.is_set()
 
     def wait(self, timeout_s: float | None = None) -> QueueOutcome:
-        """阻塞等待结果；超时返回 timeout，不修改内部状态。
-
-        参数
-        ----
-        timeout_s : float | None
-            最长等待秒数；None 表示一直等。
-        """
+        """阻塞等待结果；超时返回 timeout 结果，不修改内部状态。"""
         self._event.wait(timeout_s)
         with self._lock:
             return self._outcome or QueueOutcome(False, "timeout")
@@ -215,7 +154,9 @@ class QueueStats:
     wait_ms_max: float = 0.0
     wait_ms_total: float = 0.0
     wait_count: int = 0
-    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+    _lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False
+    )
 
     def record(self, outcome: QueueOutcome) -> None:
         with self._lock:
@@ -239,28 +180,11 @@ class QueueStats:
 
 
 def _max_tokens_from_payload(payload: dict) -> int:
-    """从 OpenAI 请求体里取输出上限，取不到时返回 0。
+    """从 OpenAI 请求体取输出上限；缺失或非法时返回 0。
 
-    参数
-    ----
-    payload : dict
-        原始请求体；`max_tokens` 可能是 int、字符串或 None。
-
-    返回
-    ----
-    int
-        至少 1 的输出 token 上限；缺失或非法时返回 0，
-        让 `QueueConfig.estimate_service_s(0)` 退回固定的兜底值。
-
-    为什么缺失时不默认 128：
-        不是所有调用方都会写 max_tokens；如果强行按 128 估，
-        原本用 `estimated_service_s=0.5` 做快速测试的部署会突然
-        被估成 11s，行为变化太大。缺失时沿用调用方显式配置的兜底值，
-        语义更稳定。
-
-    为什么不让调用方传：队列里的 `ModelRequest` 只存了 est_tokens，
-    没有保留 max_tokens。这里从 payload 现取，避免再改 ModelRequest 的
-    公共字段；请求体本来就在手边，取一次是 O(1)。
+    返回 0 让 estimate_service_s(0) 退回调用方配置的兜底值，而不是默认按 128 估：
+    强行假设 128 会把用 estimated_service_s 做快速测试的部署突然估成 11s。
+    从 payload 现取而非改 ModelRequest 的公共字段：请求体本来就在手边，取一次 O(1)。
     """
     value = payload.get("max_tokens") if isinstance(payload, dict) else None
     if value is None:
@@ -272,10 +196,9 @@ def _max_tokens_from_payload(payload: dict) -> int:
 
 
 class SchedulerService:
-    """把 `AdaptiveBatcher` 和 `AdmissionController` 串起来的网关调度器。
+    """把 AdaptiveBatcher 与 AdmissionController 串联的网关调度器。
 
-    谁产出：网关启动时创建并 `start()`。
-    谁消费：HTTP handler 调 `submit()` 拿 `QueuedRequest`，等它的结果。
+    网关启动时创建并 start()；HTTP handler 调 submit() 拿 QueuedRequest 并等待结果。
     """
 
     def __init__(
@@ -286,21 +209,12 @@ class SchedulerService:
         free_kv_provider: Callable[[], int] | None = None,
         replica_free_kv_provider: Callable[[str], int] | None = None,
     ) -> None:
-        """构造调度器，此时**还没有开始调度**。
+        """构造调度器；此时尚未启动调度线程（需显式 start()）。
 
-        参数
-        ----
-        batcher : AdaptiveBatcher
-            优先级队列 + 出队规则；由调用方保证 `max_batch_size` 不超过
-            准入的 `max_inflight`（网关启动时会校验）。
-        admission : AdmissionController
-            真正的放行判断；必须线程安全（M1 已加锁）。
-        config : QueueConfig | None
-            队列参数；None 用默认值。
-        free_kv_provider : Callable[[], int] | None
-            单副本模式下返回当前空闲 KV 块；None 时用一个很大的值。
-        replica_free_kv_provider : Callable[[str], int] | None
-            多副本模式下按副本名返回空闲块；请求带 `replica_name` 时优先用它。
+        batcher 的 max_batch_size 不得超过 admission 的 max_inflight（网关启动时
+        校验），admission 必须线程安全。free_kv_provider 提供单副本模式的全局空闲
+        KV（None 时视为充足）；replica_free_kv_provider 按副本名返回空闲块，
+        请求带 replica_name 时优先使用。
         """
         self.batcher = batcher
         self.admission = admission
@@ -351,26 +265,10 @@ class SchedulerService:
         est_tokens: int = 256,
         replica_name: str = "",
     ) -> QueuedRequest:
-        """把一个请求放进队列，返回可等待的句柄。
+        """把请求放入队列，返回可等待的句柄。
 
-        参数
-        ----
-        payload : dict
-            OpenAI 兼容请求体，原样交给转发层。
-        priority : int
-            0=interactive / 1=normal / 2=batch。
-        deadline_ms : float | None
-            客户端给的相对 deadline（毫秒）；None 用 `config.max_wait_ms`。
-        est_tokens : int
-            预估 token 数，用于 KV 闸门与 token 桶。
-        replica_name : str
-            多副本模式下选中的副本名；空串表示单副本，用全局 KV 观测。
-
-        返回
-        ----
-        QueuedRequest
-            调用方用 `wait()` 拿最终结果。队列满时返回一个已经 resolve 的
-            句柄（reason="queue_full"），调用方不需要特判。
+        deadline_ms 为客户端相对 deadline（毫秒），None 用 config.max_wait_ms。
+        队列满时返回已 resolve 的句柄（reason="queue_full"），调用方无需特判。
         """
         now = time.perf_counter()
 
@@ -419,21 +317,16 @@ class SchedulerService:
         return queued
 
     def cancel(self, queued: QueuedRequest) -> QueueOutcome:
-        """取消一个还在排队的请求（客户端超时/断开时调用）。
+        """取消还在排队的请求（客户端超时/断开时调用）。
 
-        返回
-        ----
-        QueueOutcome
-            取消后的实际结果。存在一种竞态：调用 cancel 的同时调度线程
-            刚好放行了它。这时 `queued.cancel()` 不会覆盖已有的 allowed，
-            返回值仍是 allowed——调用方必须据此继续转发并 release，
-            否则会永久漏掉一个在飞名额。
+        竞态：cancel 与调度线程放行同时发生时，queued.cancel() 不会覆盖已有的
+        allowed 结果，返回值仍为 allowed——调用方必须继续转发并 release，
+        否则会永久漏掉一个在飞名额。
         """
         with self._lock:
             self._requests.pop(queued.request_id, None)
 
-        # 如果调度线程刚好已经给出结果，cancel 不会覆盖它；
-        # 这时统计已经由 _finish 记过，不能再记一次。
+        # 调度线程已给出结果时 cancel 不覆盖它；统计已由 _finish 记过，不能重复记。
         already_done = queued.done
         queued.cancel()
         outcome = queued.wait(0)
@@ -446,10 +339,8 @@ class SchedulerService:
     def _loop(self) -> None:
         """调度线程主循环：出队 → 准入 → 放行/重排。
 
-        注意：`AdaptiveBatcher` 内部是普通 deque，不是线程安全的。
-        HTTP 线程会在 `submit()` 里入队，调度线程会出队/重排，
-        两者必须用同一把 `self._lock` 串行化；否则 deque 在扩容/收缩时
-        可能丢请求或抛 IndexError。
+        AdaptiveBatcher 内部是普通 deque，非线程安全：submit() 与出队/重排必须用
+        同一把 self._lock 串行化，否则可能丢请求或抛 IndexError。
         """
         while not self._stop.is_set():
             with self._lock:
@@ -466,10 +357,10 @@ class SchedulerService:
                 self._wake.clear()
 
     def _dispatch(self, batch: list[ModelRequest]) -> bool:
-        """处理一批请求；返回 True 表示"队头被挡住，需要稍后再试"。
+        """处理一批请求；返回 True 表示队头被挡住、需稍后重试。
 
-        顺序很重要：一旦某个请求因为容量不足被重排，它后面的请求也必须
-        一起重排，否则低优先级请求会越过它先跑，破坏同优先级 FIFO。
+        一旦某请求因容量不足被重排，其后的请求必须一起重排，否则低优先级请求
+        会越过它先跑，破坏同优先级 FIFO。
         """
         for index, model_request in enumerate(batch):
             with self._lock:
@@ -506,10 +397,8 @@ class SchedulerService:
                 )
                 continue
 
-            # 2. 现在放不进去，先看"再等下去还来不来得及"。
-            #    用请求自己的 max_tokens 估算，而不是固定 12s：
-            #    sysdoctor 的 600 token 输出在 c=16 约 52s，固定 12s 会误判“来得及”，
-            #    放行后必然超过 deadline，白烧 GPU。
+            # 2. 现在放不进去，先判断继续等是否还来得及。用请求自己的 max_tokens
+            #    估算而非固定 12s：600 token 输出在 c=16 约 52s，固定值会误判"来得及"。
             estimated_service_s = self.config.estimate_service_s(
                 _max_tokens_from_payload(queued.payload)
             )
@@ -524,8 +413,8 @@ class SchedulerService:
                 )
                 continue
 
-            # 3. 还来得及：当前请求和它后面的请求一起放回队首，保持 FIFO。
-            #    逐个 appendleft 会把 [A,B,C] 变成 [C,B,A]，因此必须反向回放。
+            # 3. 还来得及：当前请求与后续请求一起放回队首，保持 FIFO。
+            #    逐个 appendleft 会颠倒顺序（[A,B,C]→[C,B,A]），必须反向回放。
             with self._lock:
                 for pending in reversed(batch[index:]):
                     self.batcher.requeue(pending)
@@ -536,10 +425,8 @@ class SchedulerService:
     def _finish(self, queued: QueuedRequest, outcome: QueueOutcome) -> None:
         """移除映射、唤醒 HTTP 线程、记统计。
 
-        竞态处理：
-            调度线程可能先读到 waiting，随后 HTTP 线程 cancel 了它；
-            这时 `try_admit` 已经成功、名额也扣了，但 resolve 会被拒绝
-            （已有 cancelled 结果）。如果不在这里 release，名额会永久泄漏。
+        竞态：调度线程放行后 HTTP 线程才 cancel 时，resolve 会被拒（已有 cancelled
+        结果），此时必须 release，否则准入名额永久泄漏。
         """
         with self._lock:
             self._requests.pop(queued.request_id, None)

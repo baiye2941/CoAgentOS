@@ -75,7 +75,11 @@ def run_dag(
         except Exception as exc:
             result = {"status": "failed", "error": str(exc)[:200]}
         if result.get("status") != "wait":
-            log("task_end", task=task["id"], state="done" if result.get("status") == "ok" else "failed")
+            log(
+                "task_end",
+                task=task["id"],
+                state="done" if result.get("status") == "ok" else "failed",
+            )
         return result
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -113,7 +117,9 @@ def run_dag(
                 result = future.result()
                 if result.get("status") == "wait":
                     extra = result.get("add_deps", [])
-                    tasks[tid]["depends_on"] = list(tasks[tid].get("depends_on", [])) + list(extra)
+                    tasks[tid]["depends_on"] = list(
+                        tasks[tid].get("depends_on", [])
+                    ) + list(extra)
                     if known_caps and validate(tasks, known_caps):
                         tasks[tid]["depends_on"] = [
                             d for d in tasks[tid]["depends_on"] if d not in extra

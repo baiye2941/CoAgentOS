@@ -96,7 +96,11 @@ _SUMMARY_TOPIC_RE = re.compile(
 
 def _utc_now_iso() -> str:
     # 微秒精度避免同一秒内连续更新会话时 list_sessions() 排序翻转。
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    return (
+        datetime.now(timezone.utc)
+        .isoformat(timespec="microseconds")
+        .replace("+00:00", "Z")
+    )
 
 
 def _new_session_id() -> str:
@@ -114,7 +118,9 @@ def _truncate(text: str, limit: int) -> str:
     return text[: max(0, limit - 1)].rstrip() + "…"
 
 
-def _normalize_step(raw: dict[str, Any], index: int, default_simulated: bool) -> dict[str, Any]:
+def _normalize_step(
+    raw: dict[str, Any], index: int, default_simulated: bool
+) -> dict[str, Any]:
     return {
         "id": str(raw.get("id") or f"step-{index}"),
         "agent": str(raw.get("agent") or "studio"),
@@ -154,7 +160,9 @@ def _normalize_message(msg: dict[str, Any]) -> dict[str, Any]:
         "thinking": str(msg.get("thinking") or ""),
         "steps": steps,
         "diffs": copy.deepcopy(list(msg.get("diffs") or [])),
-        "suggestions": [str(item) for item in (msg.get("suggestions") or []) if str(item).strip()],
+        "suggestions": [
+            str(item) for item in (msg.get("suggestions") or []) if str(item).strip()
+        ],
         "simulated": simulated,
         "meta": copy.deepcopy(dict(msg.get("meta") or {})),
     }
@@ -202,7 +210,14 @@ def _index_board(board: dict[str, Any]) -> dict[str, Any]:
         for eid, entities in emap.items():
             entry = evidence_index.setdefault(
                 eid,
-                {"eid": eid, "tasks": [], "entities": [], "findings": [], "details": [], "severities": []},
+                {
+                    "eid": eid,
+                    "tasks": [],
+                    "entities": [],
+                    "findings": [],
+                    "details": [],
+                    "severities": [],
+                },
             )
             if tid not in entry["tasks"]:
                 entry["tasks"].append(tid)
@@ -229,7 +244,14 @@ def _index_board(board: dict[str, Any]) -> dict[str, Any]:
             for eid in eids:
                 entry = evidence_index.setdefault(
                     eid,
-                    {"eid": eid, "tasks": [], "entities": [], "findings": [], "details": [], "severities": []},
+                    {
+                        "eid": eid,
+                        "tasks": [],
+                        "entities": [],
+                        "findings": [],
+                        "details": [],
+                        "severities": [],
+                    },
                 )
                 if tid not in entry["tasks"]:
                     entry["tasks"].append(tid)
@@ -242,7 +264,9 @@ def _index_board(board: dict[str, Any]) -> dict[str, Any]:
                 if sev == "low":
                     continue
                 if tid == "t_disk" and eid.startswith("disk:"):
-                    disk_mount_refs.setdefault(eid.removeprefix("disk:"), set()).add(ref)
+                    disk_mount_refs.setdefault(eid.removeprefix("disk:"), set()).add(
+                        ref
+                    )
                 for ent in emap.get(eid) or []:
                     if ent in {f"unit:{u}" for u in NOISY_UNITS}:
                         continue
@@ -267,7 +291,9 @@ def _index_board(board: dict[str, Any]) -> dict[str, Any]:
             links[f"path-tree:{mount}"] = sorted(combined)
 
     # 重建与 Diagnoser 一致的 Union-Find 连通分量，用于解释为何合并成同一个根因。
-    active_refs = [ref for ref, row in findings_by_ref.items() if row["severity"] != "low"]
+    active_refs = [
+        ref for ref, row in findings_by_ref.items() if row["severity"] != "low"
+    ]
     parent = {ref: ref for ref in active_refs}
 
     def uf_find(ref: str) -> str:
@@ -289,13 +315,17 @@ def _index_board(board: dict[str, Any]) -> dict[str, Any]:
         (
             ref
             for ref in active_refs
-            if ref.startswith("t_network#") and "tcp:states" not in findings_by_ref[ref]["evidence"]
+            if ref.startswith("t_network#")
+            and "tcp:states" not in findings_by_ref[ref]["evidence"]
         ),
         None,
     )
     if network_port_ref:
         for ref in active_refs:
-            if ref.startswith("t_network#") and "tcp:states" in findings_by_ref[ref]["evidence"]:
+            if (
+                ref.startswith("t_network#")
+                and "tcp:states" in findings_by_ref[ref]["evidence"]
+            ):
                 uf_union(ref, network_port_ref)
                 tcp_peer_merges.append((ref, network_port_ref))
 
@@ -370,7 +400,9 @@ def _make_step(
     }
 
 
-def _build_suggestions(idx: dict[str, Any], diffs: list[dict[str, Any]], topics: set[str]) -> list[str]:
+def _build_suggestions(
+    idx: dict[str, Any], diffs: list[dict[str, Any]], topics: set[str]
+) -> list[str]:
     out: list[str] = []
 
     def add(item: str) -> None:
@@ -409,7 +441,11 @@ def _build_suggestions(idx: dict[str, Any], diffs: list[dict[str, Any]], topics:
     if "safety" not in topics:
         add("安全护栏为什么将部分命令标为 confirm 或拦截 deny？")
     if "diff" not in topics:
-        add("逐项解释待审配置补丁与修复脚本" if diffs else "列出本次建议命令与可优化配置方向")
+        add(
+            "逐项解释待审配置补丁与修复脚本"
+            if diffs
+            else "列出本次建议命令与可优化配置方向"
+        )
     if "parallel" not in topics:
         add("为什么并行执行比串行快，但加速比达不到 4 倍？")
     if "summary" not in topics:
@@ -417,7 +453,9 @@ def _build_suggestions(idx: dict[str, Any], diffs: list[dict[str, Any]], topics:
     return out[:3]
 
 
-def _render_evidence_section(asked_ids: list[str], idx: dict[str, Any]) -> tuple[str, list[str], list[str]]:
+def _render_evidence_section(
+    asked_ids: list[str], idx: dict[str, Any]
+) -> tuple[str, list[str], list[str]]:
     lines = ["### 证据核查"]
     matched: list[str] = []
     missing: list[str] = []
@@ -433,13 +471,17 @@ def _render_evidence_section(asked_ids: list[str], idx: dict[str, Any]) -> tuple
                 lines.append(f"  - 原始字段：`{row['detail']}`")
             linked_ents = [ent for ent, refs in idx["links"].items() if token in refs]
             if linked_ents:
-                lines.append(f"  - 跨域共享实体：{', '.join(f'`{e}`' for e in linked_ents)}")
+                lines.append(
+                    f"  - 跨域共享实体：{', '.join(f'`{e}`' for e in linked_ents)}"
+                )
             continue
 
         entry = idx["evidence_index"].get(token)
         if not entry:
             missing.append(token)
-            lines.append(f"- `{token}`：**当前黑板中未记录该证据 ID**，无法给出对应数值。")
+            lines.append(
+                f"- `{token}`：**当前黑板中未记录该证据 ID**，无法给出对应数值。"
+            )
             continue
 
         matched.append(token)
@@ -450,12 +492,18 @@ def _render_evidence_section(asked_ids: list[str], idx: dict[str, Any]) -> tuple
         if entry["findings"]:
             for ref in entry["findings"]:
                 row = idx["findings_by_ref"][ref]
-                lines.append(f"  - 关联发现 `{ref}` [{row['severity']}]：{row['title']} — `{row['detail']}`")
+                lines.append(
+                    f"  - 关联发现 `{ref}` [{row['severity']}]：{row['title']} — `{row['detail']}`"
+                )
                 linked_ents = [ent for ent, refs in idx["links"].items() if ref in refs]
                 if linked_ents:
-                    lines.append(f"  - 参与跨域归并：{', '.join(f'`{e}`' for e in linked_ents)}")
+                    lines.append(
+                        f"  - 参与跨域归并：{', '.join(f'`{e}`' for e in linked_ents)}"
+                    )
         else:
-            lines.append("  - 异常判定：探针采集到了该条目，但未触发告警阈值（未生成 finding）。")
+            lines.append(
+                "  - 异常判定：探针采集到了该条目，但未触发告警阈值（未生成 finding）。"
+            )
         noisy_hit = [e for e in ents if e in {f"unit:{u}" for u in NOISY_UNITS}]
         if noisy_hit:
             lines.append(
@@ -463,9 +511,13 @@ def _render_evidence_section(asked_ids: list[str], idx: dict[str, Any]) -> tuple
             )
 
     if missing:
-        available = sorted({eid for row in idx["findings_by_ref"].values() for eid in row["evidence"]})
+        available = sorted(
+            {eid for row in idx["findings_by_ref"].values() for eid in row["evidence"]}
+        )
         if available:
-            lines.append(f"- 当前黑板中的异常证据 ID 为：{', '.join(f'`{e}`' for e in available)}。")
+            lines.append(
+                f"- 当前黑板中的异常证据 ID 为：{', '.join(f'`{e}`' for e in available)}。"
+            )
     return "\n".join(lines), matched, missing
 
 
@@ -491,21 +543,39 @@ def _render_correlation_section(idx: dict[str, Any]) -> str:
             )
 
     if idx["links"]:
-        lines.append("- **跨域硬实体连边（仅 high/medium 参与，过滤 `devin-remote`/`sudo`）**：")
+        lines.append(
+            "- **跨域硬实体连边（仅 high/medium 参与，过滤 `devin-remote`/`sudo`）**："
+        )
         for ent, refs in idx["links"].items():
-            kind_note = "路径树包含 (`PurePosixPath.is_relative_to`)" if ent.startswith("path-tree:") else "硬实体精确相等"
-            lines.append(f"  - `{ent}`（{kind_note}）↔ {', '.join(f'`{r}`' for r in refs)}")
+            kind_note = (
+                "路径树包含 (`PurePosixPath.is_relative_to`)"
+                if ent.startswith("path-tree:")
+                else "硬实体精确相等"
+            )
+            lines.append(
+                f"  - `{ent}`（{kind_note}）↔ {', '.join(f'`{r}`' for r in refs)}"
+            )
     else:
-        lines.append("- 未检测到跨 2 个及以上领域的共享实体连边，根因归并依赖模型或单域证据。")
+        lines.append(
+            "- 未检测到跨 2 个及以上领域的共享实体连边，根因归并依赖模型或单域证据。"
+        )
 
     if idx["tcp_peer_merges"]:
-        pairs = "；".join(f"`{src}` 并入 `{dst}`" for src, dst in idx["tcp_peer_merges"])
-        lines.append(f"- **同域聚合规则**：{pairs}（`tcp:states` 是整机协议聚合，与端口明细属同一网络组件，避免拆出重复根因）。")
+        pairs = "；".join(
+            f"`{src}` 并入 `{dst}`" for src, dst in idx["tcp_peer_merges"]
+        )
+        lines.append(
+            f"- **同域聚合规则**：{pairs}（`tcp:states` 是整机协议聚合，与端口明细属同一网络组件，避免拆出重复根因）。"
+        )
 
     if len(idx["components"]) == 1 and len(idx["findings_by_ref"]) > 1:
-        lines.append(f"- **连通分量结果**：上述连边通过并查集（Union-Find）收敛为 **1 个连通分量**，因此输出单一综合根因。")
+        lines.append(
+            "- **连通分量结果**：上述连边通过并查集（Union-Find）收敛为 **1 个连通分量**，因此输出单一综合根因。"
+        )
     elif idx["components"]:
-        lines.append(f"- **连通分量结果**：共收敛为 **{len(idx['components'])} 个连通分量**。")
+        lines.append(
+            f"- **连通分量结果**：共收敛为 **{len(idx['components'])} 个连通分量**。"
+        )
     return "\n".join(lines)
 
 
@@ -513,7 +583,12 @@ def _render_safety_section(idx: dict[str, Any]) -> str:
     actions = idx["actions"]
     issues = idx["review_issues"]
     verdict = idx["verdict"] or "unknown"
-    by_risk: dict[str, list[dict[str, Any]]] = {"safe": [], "confirm": [], "deny": [], "unverified": []}
+    by_risk: dict[str, list[dict[str, Any]]] = {
+        "safe": [],
+        "confirm": [],
+        "deny": [],
+        "unverified": [],
+    }
     for act in actions:
         risk = str(act.get("risk") or "unverified")
         by_risk.setdefault(risk, []).append(act)
@@ -531,15 +606,21 @@ def _render_safety_section(idx: dict[str, Any]) -> str:
         for act in by_risk["confirm"]:
             lines.append(f"  - `{act.get('cmd', '')}` — {act.get('purpose', '')}")
     if by_risk["unverified"]:
-        lines.append(f"- **`unverified`（fail-closed 兜底，{len(by_risk['unverified'])} 条）**：")
+        lines.append(
+            f"- **`unverified`（fail-closed 兜底，{len(by_risk['unverified'])} 条）**："
+        )
         for act in by_risk["unverified"]:
             lines.append(f"  - `{act.get('cmd', '')}` — {act.get('purpose', '')}")
 
-    deny_issues = [item for item in issues if "deny" in str(item.get("problem") or "").lower()]
+    deny_issues = [
+        item for item in issues if "deny" in str(item.get("problem") or "").lower()
+    ]
     if deny_issues:
         lines.append(f"- **`deny`（已被护栏剔除，{len(deny_issues)} 条）**：")
         for item in deny_issues:
-            lines.append(f"  - `{item.get('target', '')}`：{item.get('problem', '')}（建议：{item.get('suggest', '')}）")
+            lines.append(
+                f"  - `{item.get('target', '')}`：{item.get('problem', '')}（建议：{item.get('suggest', '')}）"
+            )
     elif not by_risk["deny"]:
         lines.append("- **`deny`（已拦截）**：当前黑板审查记录中无 `deny` 命令。")
 
@@ -547,7 +628,9 @@ def _render_safety_section(idx: dict[str, Any]) -> str:
     if other_issues:
         lines.append("- **审查附注**：")
         for item in other_issues:
-            lines.append(f"  - `{item.get('target', '')}`：{item.get('problem', '')}；{item.get('suggest', '')}")
+            lines.append(
+                f"  - `{item.get('target', '')}`：{item.get('problem', '')}；{item.get('suggest', '')}"
+            )
 
     lines.append(
         "- **分级语义**：`safe` 放行只读核对命令；`confirm` 保留但强制附加风险提示；"
@@ -564,8 +647,16 @@ def _render_parallel_section(efficiency: dict[str, Any] | None) -> str:
         red = efficiency.get("time_reduction_pct")
         lines.append(
             f"- **本次实测对比**：加速比 **{float(efficiency['speedup']):.2f}×**"
-            + (f"（串行 `{float(s_ms):.1f} ms` → 并行 `{float(p_ms):.1f} ms`" if s_ms and p_ms else "")
-            + (f"，耗时下降 `{float(red):.1f}%`）" if red is not None and s_ms and p_ms else ("）" if s_ms and p_ms else ""))
+            + (
+                f"（串行 `{float(s_ms):.1f} ms` → 并行 `{float(p_ms):.1f} ms`"
+                if s_ms and p_ms
+                else ""
+            )
+            + (
+                f"，耗时下降 `{float(red):.1f}%`）"
+                if red is not None and s_ms and p_ms
+                else ("）" if s_ms and p_ms else "")
+            )
         )
     else:
         lines.append(
@@ -593,7 +684,9 @@ def _render_diffs_section(diffs: list[dict[str, Any]], idx: dict[str, Any]) -> s
         if idx["actions"]:
             lines.append("- 可先行核对黑板中已通过审查的只读诊断命令：")
             for act in idx["actions"]:
-                lines.append(f"  - `{act.get('cmd', '')}`（风险：`{act.get('risk', 'unverified')}`）— {act.get('purpose', '')}")
+                lines.append(
+                    f"  - `{act.get('cmd', '')}`（风险：`{act.get('risk', 'unverified')}`）— {act.get('purpose', '')}"
+                )
         elif idx["healthy"]:
             lines.append("- 当前为主机健康负对照，无需变更任何配置。")
         return "\n".join(lines)
@@ -601,13 +694,27 @@ def _render_diffs_section(diffs: list[dict[str, Any]], idx: dict[str, Any]) -> s
     for i, item in enumerate(diffs, 1):
         if not isinstance(item, dict):
             continue
-        title = str(item.get("title") or item.get("name") or item.get("label") or f"补丁 #{i}")
+        title = str(
+            item.get("title") or item.get("name") or item.get("label") or f"补丁 #{i}"
+        )
         target = str(item.get("path") or item.get("file") or item.get("target") or "")
-        kind = str(item.get("kind") or item.get("type") or item.get("category") or "config")
+        kind = str(
+            item.get("kind") or item.get("type") or item.get("category") or "config"
+        )
         risk = str(item.get("risk") or "confirm")
-        summary = str(item.get("summary") or item.get("description") or item.get("purpose") or item.get("reason") or "")
-        patch_text = str(item.get("diff") or item.get("patch") or item.get("unified_diff") or "")
-        body_text = patch_text or str(item.get("content") or item.get("after") or item.get("script") or "")
+        summary = str(
+            item.get("summary")
+            or item.get("description")
+            or item.get("purpose")
+            or item.get("reason")
+            or ""
+        )
+        patch_text = str(
+            item.get("diff") or item.get("patch") or item.get("unified_diff") or ""
+        )
+        body_text = patch_text or str(
+            item.get("content") or item.get("after") or item.get("script") or ""
+        )
         header = f"#### {i}. {title}"
         if target:
             header += f"（`{target}`）"
@@ -622,9 +729,17 @@ def _render_diffs_section(diffs: list[dict[str, Any]], idx: dict[str, Any]) -> s
         if summary:
             lines.append(f"- 说明：{summary}")
         if body_text:
-            lang = "diff" if patch_text else ("bash" if kind == "script" or body_text.startswith("#!") else "ini")
+            lang = (
+                "diff"
+                if patch_text
+                else (
+                    "bash" if kind == "script" or body_text.startswith("#!") else "ini"
+                )
+            )
             lines.append(f"```{lang}\n{_truncate(body_text.strip(), 1400)}\n```")
-    lines.append("> ⚠️ 以上补丁与脚本仅为待审建议，CoAgentOS Studio 不会自动写入目标主机或执行命令。")
+    lines.append(
+        "> ⚠️ 以上补丁与脚本仅为待审建议，CoAgentOS Studio 不会自动写入目标主机或执行命令。"
+    )
     return "\n".join(lines)
 
 
@@ -649,12 +764,16 @@ def _render_summary_section(idx: dict[str, Any], scenario: str, report_md: str) 
                 f"  - `{tid}`（{TASK_DOMAIN_LABEL.get(tid, tid)}）：status=`{st['status']}`，"
                 f"扫描证据 `{st['evidence_count']}` 项，异常 `{st['finding_count']}` 条"
             )
-        lines.append("- `Diagnoser` 在零异常下跳过 LLM 解码，防止为了凑报告而编造根因。")
+        lines.append(
+            "- `Diagnoser` 在零异常下跳过 LLM 解码，防止为了凑报告而编造根因。"
+        )
         return "\n".join(lines)
 
     lines = [
         f"### 诊断报告摘要{sc_tag}",
-        f"- 任务状态：`{job_status}`" + ("（存在降级/部分完成）" if partial else "") + f" · 审查结论：`{idx['verdict'] or 'unknown'}` · 异常发现：**{len(idx['findings_by_ref'])}** 条。",
+        f"- 任务状态：`{job_status}`"
+        + ("（存在降级/部分完成）" if partial else "")
+        + f" · 审查结论：`{idx['verdict'] or 'unknown'}` · 异常发现：**{len(idx['findings_by_ref'])}** 条。",
     ]
     for rc in idx["root_causes"]:
         lines.append(
@@ -671,7 +790,9 @@ def _render_summary_section(idx: dict[str, Any], scenario: str, report_md: str) 
             r = str(act.get("risk") or "unverified")
             counts[r] = counts.get(r, 0) + 1
         c_desc = "，".join(f"{k} {v} 条" for k, v in counts.items())
-        lines.append(f"- 建议命令：**{len(idx['actions'])}** 条（{c_desc}；**均未执行**）。")
+        lines.append(
+            f"- 建议命令：**{len(idx['actions'])}** 条（{c_desc}；**均未执行**）。"
+        )
     return "\n".join(lines)
 
 
@@ -732,7 +853,9 @@ def answer_followup_offline(
     if _SUMMARY_TOPIC_RE.search(q):
         topics.add("summary")
     if not topics:
-        topics.add("summary" if (idx["healthy"] or not idx["has_board"]) else "correlation")
+        topics.add(
+            "summary" if (idx["healthy"] or not idx["has_board"]) else "correlation"
+        )
 
     steps = [
         _make_step(
@@ -762,7 +885,9 @@ def answer_followup_offline(
         sec, matched, missing = _render_evidence_section(asked_ids, idx)
         sections.append(sec)
         evidence_refs.extend(matched)
-        think_notes.append(f"定位指定证据 ID {asked_ids}（命中 {len(matched)}，缺失 {len(missing)}）。")
+        think_notes.append(
+            f"定位指定证据 ID {asked_ids}（命中 {len(matched)}，缺失 {len(missing)}）。"
+        )
         steps.append(
             _make_step(
                 "evidence-lookup",
@@ -780,7 +905,9 @@ def answer_followup_offline(
     if "correlation" in topics:
         ts = time.perf_counter()
         sections.append(_render_correlation_section(idx))
-        think_notes.append(f"复算并查集跨域关联：{len(idx['links'])} 条连边，{len(idx['components'])} 个连通分量。")
+        think_notes.append(
+            f"复算并查集跨域关联：{len(idx['links'])} 条连边，{len(idx['components'])} 个连通分量。"
+        )
         steps.append(
             _make_step(
                 "corr-trace",
@@ -797,7 +924,9 @@ def answer_followup_offline(
     if "safety" in topics:
         ts = time.perf_counter()
         sections.append(_render_safety_section(idx))
-        think_notes.append(f"汇总 Reviewer 审查结果：verdict={idx['verdict'] or 'unknown'}，actions={len(idx['actions'])}，issues={len(idx['review_issues'])}。")
+        think_notes.append(
+            f"汇总 Reviewer 审查结果：verdict={idx['verdict'] or 'unknown'}，actions={len(idx['actions'])}，issues={len(idx['review_issues'])}。"
+        )
         steps.append(
             _make_step(
                 "guard-explain",
@@ -806,7 +935,10 @@ def answer_followup_offline(
                 "核对安全护栏分级与拦截记录",
                 latency_ms=(time.perf_counter() - ts) * 1000.0,
                 detail=f"verdict={idx['verdict'] or 'unknown'}, actions={len(idx['actions'])}, issues={len(idx['review_issues'])}",
-                data={"verdict": idx["verdict"], "issue_count": len(idx["review_issues"])},
+                data={
+                    "verdict": idx["verdict"],
+                    "issue_count": len(idx["review_issues"]),
+                },
                 simulated=True,
             )
         )
@@ -814,7 +946,9 @@ def answer_followup_offline(
     if "parallel" in topics:
         ts = time.perf_counter()
         sections.append(_render_parallel_section(efficiency))
-        think_notes.append("结合 Amdahl 串行尾段、T4 算力共享与探针尾延迟解释实际加速比。")
+        think_notes.append(
+            "结合 Amdahl 串行尾段、T4 算力共享与探针尾延迟解释实际加速比。"
+        )
         steps.append(
             _make_step(
                 "perf-explain",
@@ -822,8 +956,14 @@ def answer_followup_offline(
                 "analysis",
                 "剖析串行与并行波次瓶颈",
                 latency_ms=(time.perf_counter() - ts) * 1000.0,
-                detail="来源：会话对比指标" if (efficiency and efficiency.get("speedup")) else "来源：归档 T4 benchmark (2.05×)",
-                data={"has_live_efficiency": bool(efficiency and efficiency.get("speedup"))},
+                detail="来源：会话对比指标"
+                if (efficiency and efficiency.get("speedup"))
+                else "来源：归档 T4 benchmark (2.05×)",
+                data={
+                    "has_live_efficiency": bool(
+                        efficiency and efficiency.get("speedup")
+                    )
+                },
                 simulated=True,
             )
         )
@@ -831,7 +971,9 @@ def answer_followup_offline(
     if "diff" in topics:
         ts = time.perf_counter()
         sections.append(_render_diffs_section(diffs, idx))
-        think_notes.append(f"整理待审配置补丁/脚本：{len(diffs)} 项（只读展示，未应用）。")
+        think_notes.append(
+            f"整理待审配置补丁/脚本：{len(diffs)} 项（只读展示，未应用）。"
+        )
         steps.append(
             _make_step(
                 "diff-inspect",
@@ -862,7 +1004,11 @@ def answer_followup_offline(
         )
 
     out_diffs = copy.deepcopy(diffs) if ("diff" in topics and diffs) else []
-    msg_kind = "compare" if topics == {"parallel"} else ("patch" if topics == {"diff"} else "followup")
+    msg_kind = (
+        "compare"
+        if topics == {"parallel"}
+        else ("patch" if topics == {"diff"} else "followup")
+    )
     header_note = "> 离线回放问答（`simulated: true`）：以下所有数值、实体与审查结论均直接读取自当前会话黑板，未调用远端 LLM。"
     content = header_note + "\n\n" + "\n\n".join(sections)
     thinking = " ".join(think_notes)
@@ -936,8 +1082,11 @@ def compact_trajectory_with_stats(
     防止 4B/8B/9B 小模型在多轮追问中丢失关键证据或撑爆上下文窗口。
     """
     filtered = [
-        m for m in (messages or [])
-        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and str(m.get("content") or "").strip()
+        m
+        for m in (messages or [])
+        if isinstance(m, dict)
+        and m.get("role") in ("user", "assistant")
+        and str(m.get("content") or "").strip()
     ]
     if not filtered:
         return [], {
@@ -950,7 +1099,7 @@ def compact_trajectory_with_stats(
         }
 
     raw_chars = sum(len(str(m["content"]).strip()) for m in filtered)
-    window = filtered[-max(1, max_turns):]
+    window = filtered[-max(1, max_turns) :]
     recent_floor = max(0, len(window) - 2)
 
     # 先收集近期原文已包含的锚点，避免在早期压缩消息中重复钉扎相同 ID。
@@ -971,7 +1120,9 @@ def compact_trajectory_with_stats(
             # 早期助手消息剔除大段 fenced 代码块，保留首段结论与未在更近轮次重复出现的证据锚点。
             collapsed = re.sub(r"```[\s\S]*?```", "[代码块已压缩]", raw)
             collapsed = re.sub(r"\n{3,}", "\n\n", collapsed).strip()
-            new_anchors = [aid for aid in _extract_anchor_ids(raw) if aid not in seen_anchors]
+            new_anchors = [
+                aid for aid in _extract_anchor_ids(raw) if aid not in seen_anchors
+            ]
             if new_anchors:
                 seen_anchors.update(new_anchors)
                 pinned_all.extend(new_anchors[:8])
@@ -986,7 +1137,11 @@ def compact_trajectory_with_stats(
 
     out.reverse()
     compacted_chars = sum(len(item["content"]) for item in out)
-    saved_pct = round(max(0.0, (raw_chars - compacted_chars) / raw_chars * 100.0), 1) if raw_chars > 0 else 0.0
+    saved_pct = (
+        round(max(0.0, (raw_chars - compacted_chars) / raw_chars * 100.0), 1)
+        if raw_chars > 0
+        else 0.0
+    )
     stats = {
         "raw_chars": raw_chars,
         "compacted_chars": compacted_chars,
@@ -1005,7 +1160,9 @@ def compact_trajectory(
     max_chars: int = 2400,
 ) -> list[dict[str, str]]:
     """ACON / AgentDiet 风格确定性多轮轨迹压缩：保留近期对话原貌，裁剪早期冗长代码块与表格。"""
-    compacted, _ = compact_trajectory_with_stats(messages, max_turns=max_turns, max_chars=max_chars)
+    compacted, _ = compact_trajectory_with_stats(
+        messages, max_turns=max_turns, max_chars=max_chars
+    )
     return compacted
 
 
@@ -1024,13 +1181,17 @@ def build_followup_system_prompt(
     for ref, row in idx["findings_by_ref"].items():
         kv_str = ",".join(f"{k}={v}" for k, v in list(row["kv"].items())[:8])
         ev_str = ",".join(row["evidence"][:4])
-        ev_kv_lines.append(f"{ref}|{row['severity']}|{ev_str}|{kv_str or _truncate(row['detail'], 90)}")
+        ev_kv_lines.append(
+            f"{ref}|{row['severity']}|{ev_str}|{kv_str or _truncate(row['detail'], 90)}"
+        )
 
     rc_lines = [
         f"{rc.get('id', 'rc?')}(c={float(rc.get('confidence', 0.0)):.2f}):{_truncate(str(rc.get('summary') or ''), 110)}[{','.join(rc.get('findings') or [])}]"
         for rc in idx["root_causes"][:4]
     ]
-    compact_links = json.dumps(idx["links"], ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    compact_links = json.dumps(
+        idx["links"], ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    )
     action_lines = [
         f"{act.get('risk', 'unverified')}:{_truncate(str(act.get('cmd') or ''), 100)}"
         for act in idx["actions"][:8]
@@ -1057,10 +1218,12 @@ def build_followup_system_prompt(
         "3. 解释根因归并时，仅引用真实存在的跨域实体连边（pid/unit/port/path-tree）；devin-remote 与 sudo 已作为噪音排除。",
         "4. 所有建议命令与配置补丁均尚未执行/应用，回答中不得表述为“已修复”或“已执行”。",
         f"健康负对照: {idx['healthy']} | 任务状态: {idx['job'].get('status', 'unknown')} | 审查结论: {idx['verdict'] or 'unknown'}",
-        "证据索引(ref|sev|evidence|kv):\n" + ("\n".join(ev_kv_lines) if ev_kv_lines else "（无异常发现）"),
+        "证据索引(ref|sev|evidence|kv):\n"
+        + ("\n".join(ev_kv_lines) if ev_kv_lines else "（无异常发现）"),
         f"跨域实体关联: {_truncate(compact_links, 600)}",
         "根因:\n" + ("\n".join(rc_lines) if rc_lines else "（无）"),
-        "建议命令(risk:cmd):\n" + ("\n".join(action_lines) if action_lines else "（无）"),
+        "建议命令(risk:cmd):\n"
+        + ("\n".join(action_lines) if action_lines else "（无）"),
         "审查意见:\n" + ("\n".join(issue_lines) if issue_lines else "（无）"),
         "待审补丁:\n" + ("\n".join(diff_lines) if diff_lines else "（无）"),
         f"报告摘录:\n{report_excerpt}",
@@ -1121,8 +1284,12 @@ class SessionStore:
     @staticmethod
     def _summarize(session: dict[str, Any]) -> dict[str, Any]:
         messages = session.get("messages") or []
-        assistant_msgs = [m for m in messages if isinstance(m, dict) and m.get("role") == "assistant"]
-        turn_count = sum(1 for m in messages if isinstance(m, dict) and m.get("role") == "user")
+        assistant_msgs = [
+            m for m in messages if isinstance(m, dict) and m.get("role") == "assistant"
+        ]
+        turn_count = sum(
+            1 for m in messages if isinstance(m, dict) and m.get("role") == "user"
+        )
         simulated = (
             bool(assistant_msgs[-1].get("simulated", False))
             if assistant_msgs
@@ -1190,7 +1357,14 @@ class SessionStore:
                     continue
                 if isinstance(data, dict) and data.get("id"):
                     items.append(self._summarize(data))
-        items.sort(key=lambda s: (s.get("updated_at", ""), s.get("created_at", ""), s.get("id", "")), reverse=True)
+        items.sort(
+            key=lambda s: (
+                s.get("updated_at", ""),
+                s.get("created_at", ""),
+                s.get("id", ""),
+            ),
+            reverse=True,
+        )
         return items
 
     def get_session(self, session_id: str) -> dict[str, Any] | None:
@@ -1238,7 +1412,9 @@ class SessionStore:
             self._write_unlocked(session)
         return copy.deepcopy(session)
 
-    def update_message(self, session_id: str, msg_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+    def update_message(
+        self, session_id: str, msg_id: str, patch: dict[str, Any]
+    ) -> dict[str, Any]:
         if not isinstance(patch, dict):
             raise ValueError("patch 必须是 dict")
         with self._lock:
@@ -1246,19 +1422,30 @@ class SessionStore:
             if session is None:
                 raise KeyError(f"会话不存在: {session_id}")
             messages = session.get("messages") or []
-            target = next((m for m in messages if isinstance(m, dict) and m.get("id") == msg_id), None)
+            target = next(
+                (m for m in messages if isinstance(m, dict) and m.get("id") == msg_id),
+                None,
+            )
             if target is None:
                 raise KeyError(f"消息不存在: {session_id}/{msg_id}")
             for key, value in patch.items():
                 if key == "id":
                     continue
-                if key == "meta" and isinstance(value, dict) and isinstance(target.get("meta"), dict):
+                if (
+                    key == "meta"
+                    and isinstance(value, dict)
+                    and isinstance(target.get("meta"), dict)
+                ):
                     merged_meta = dict(target["meta"])
                     merged_meta.update(copy.deepcopy(value))
                     target["meta"] = merged_meta
                 elif key == "steps" and isinstance(value, list):
                     sim = bool(patch.get("simulated", target.get("simulated", False)))
-                    target["steps"] = [_normalize_step(item, idx, sim) for idx, item in enumerate(value, 1) if isinstance(item, dict)]
+                    target["steps"] = [
+                        _normalize_step(item, idx, sim)
+                        for idx, item in enumerate(value, 1)
+                        if isinstance(item, dict)
+                    ]
                 else:
                     target[key] = copy.deepcopy(value)
             session["updated_at"] = _utc_now_iso()

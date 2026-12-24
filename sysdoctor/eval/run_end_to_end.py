@@ -8,17 +8,21 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sysdoctor_core.orchestrator import run_sysdoctor  # noqa: E402
-from sysdoctor_core.trace_eval import analyze_trace, load_trace  # noqa: E402
+from sysdoctor_core.orchestrator import run_sysdoctor
+from sysdoctor_core.trace_eval import analyze_trace, load_trace
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="SysDoctor 端到端串/并行测量入口")
     parser.add_argument("question", help="用户故障描述")
     parser.add_argument("--trace", required=True, help="trace JSONL 输出路径")
-    parser.add_argument("--max-parallel", type=int, default=4, help="DAG 最大并发；串行基线用 1")
+    parser.add_argument(
+        "--max-parallel", type=int, default=4, help="DAG 最大并发；串行基线用 1"
+    )
     parser.add_argument("--timeout", type=float, default=600.0, help="单步消息超时秒数")
-    parser.add_argument("--log-since", default="", help="日志采集窗口，如 10m/2h；默认沿用 sysprobe")
+    parser.add_argument(
+        "--log-since", default="", help="日志采集窗口，如 10m/2h；默认沿用 sysprobe"
+    )
     parser.add_argument("--json", action="store_true", help="输出完整 JSON")
     args = parser.parse_args()
 

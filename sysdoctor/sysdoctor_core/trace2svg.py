@@ -59,7 +59,11 @@ def intervals(events: list[dict]) -> list[tuple[str, float, float]]:
                 order.append(task)
         elif event.get("ev") == "task_end":
             ends[task] = float(event["ts"])
-    return [(task, starts[task], ends[task]) for task in order if task in starts and task in ends]
+    return [
+        (task, starts[task], ends[task])
+        for task in order
+        if task in starts and task in ends
+    ]
 
 
 def render(events: list[dict], *, title: str = "SysDoctor parallel timeline") -> str:
@@ -91,7 +95,9 @@ def render(events: list[dict], *, title: str = "SysDoctor parallel timeline") ->
     for index in range(len(rows)):
         if index % 2 == 0:
             y = TOP + index * ROW_H
-            parts.append(f'<rect x="42" y="{y}" width="{width - 84}" height="{ROW_H}" fill="{ROW_ALT}"/>')
+            parts.append(
+                f'<rect x="42" y="{y}" width="{width - 84}" height="{ROW_H}" fill="{ROW_ALT}"/>'
+            )
 
     axis_top = TOP - 10
     axis_bottom = height - BOTTOM + 8
@@ -100,29 +106,37 @@ def render(events: list[dict], *, title: str = "SysDoctor parallel timeline") ->
         ratio = index / 4
         x = LEFT + plot_w * ratio
         ms = span * ratio * 1000
-        parts.extend([
-            f'<line x1="{x:.1f}" y1="{axis_top}" x2="{x:.1f}" y2="{axis_bottom}" stroke="{GRID}" stroke-width="1"/>',
-            f'<text x="{x:.1f}" y="{height - 33}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="{MUTED}">{ms:.0f}</text>',
-        ])
+        parts.extend(
+            [
+                f'<line x1="{x:.1f}" y1="{axis_top}" x2="{x:.1f}" y2="{axis_bottom}" stroke="{GRID}" stroke-width="1"/>',
+                f'<text x="{x:.1f}" y="{height - 33}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="{MUTED}">{ms:.0f}</text>',
+            ]
+        )
 
     for index, (task, begin, finish) in enumerate(rows):
         y = TOP + index * ROW_H
         x = LEFT + (begin - start) / span * plot_w
-        w = max((finish - begin) / span * plot_w, 2.0)  # 太短的任务也要保留可见性，2px 不用于计时
+        w = max(
+            (finish - begin) / span * plot_w, 2.0
+        )  # 太短的任务也要保留可见性，2px 不用于计时
         color = PALETTE.get(task, "#6B7280")
         duration = (finish - begin) * 1000
         label = LABELS.get(task, task)
-        parts.extend([
-            f'<text x="{LEFT - 14}" y="{y + 20}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="{TEXT}">{escape(label)}</text>',
-            f'<rect x="{x:.1f}" y="{y + 7}" width="{w:.1f}" height="17" rx="2.5" fill="{color}"/>',
-            f'<text x="{width - 24}" y="{y + 20}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="{MUTED}">{duration:.0f} ms</text>',
-        ])
+        parts.extend(
+            [
+                f'<text x="{LEFT - 14}" y="{y + 20}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="{TEXT}">{escape(label)}</text>',
+                f'<rect x="{x:.1f}" y="{y + 7}" width="{w:.1f}" height="17" rx="2.5" fill="{color}"/>',
+                f'<text x="{width - 24}" y="{y + 20}" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="11" fill="{MUTED}">{duration:.0f} ms</text>',
+            ]
+        )
 
-    parts.extend([
-        f'<text x="{LEFT + plot_w / 2:.1f}" y="{height - 10}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="{MUTED}">Time since first task start (ms)</text>',
-        f'<text x="{width - 24}" y="31" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="{MUTED}">total {span * 1000:.0f} ms</text>',
-        "</svg>",
-    ])
+    parts.extend(
+        [
+            f'<text x="{LEFT + plot_w / 2:.1f}" y="{height - 10}" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="{MUTED}">Time since first task start (ms)</text>',
+            f'<text x="{width - 24}" y="31" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="12" fill="{MUTED}">total {span * 1000:.0f} ms</text>',
+            "</svg>",
+        ]
+    )
     return "\n".join(parts) + "\n"
 
 
@@ -137,7 +151,12 @@ def _peak(rows: list[tuple[str, float, float]]) -> int:
     return peak
 
 
-def render_file(trace_path: str | Path, out_path: str | Path, *, title: str = "SysDoctor parallel timeline") -> str:
+def render_file(
+    trace_path: str | Path,
+    out_path: str | Path,
+    *,
+    title: str = "SysDoctor parallel timeline",
+) -> str:
     """读取 trace.jsonl 并写 SVG；返回输出路径，便于评测脚本记录。"""
     from sysdoctor_core.trace2mermaid import load
 

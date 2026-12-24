@@ -15,7 +15,9 @@ if str(SYSDOCTOR_ROOT) not in sys.path:
 def main() -> int:
     parser = argparse.ArgumentParser(description="CoAgentOS Studio Web Console")
     parser.add_argument("--host", default=os.environ.get("STUDIO_HOST", "127.0.0.1"))
-    parser.add_argument("--port", type=int, default=int(os.environ.get("STUDIO_PORT", "7860")))
+    parser.add_argument(
+        "--port", type=int, default=int(os.environ.get("STUDIO_PORT", "7860"))
+    )
     args = parser.parse_args()
 
     import uvicorn
@@ -33,7 +35,9 @@ def main() -> int:
             flush=True,
         )
     elif has_token:
-        print("COAGENT_TOKEN detected: Bearer authentication enabled on /api/* (except /api/health).")
+        print(
+            "COAGENT_TOKEN detected: Bearer authentication enabled on /api/* (except /api/health)."
+        )
 
     print(f"CoAgentOS Studio ready at http://{args.host}:{args.port}")
     uvicorn.run(studio_server.app, host=args.host, port=args.port, log_level="warning")

@@ -1,4 +1,4 @@
-"""本轮合并与性能优化的回归测试。
+"""性能优化与命令护栏的回归测试。
 
 覆盖：
     - Reviewer 命令去重、畸形动作 fail-closed、guard 异常隔离；
@@ -14,15 +14,15 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import agents.diagnoser.entry as diagnoser_entry          # noqa: E402
-import agents.planner.entry as planner_entry              # noqa: E402
-from agents.diagnoser.entry import DiagnoserAgent         # noqa: E402
-from agents.planner.entry import PlannerAgent             # noqa: E402
-from agents.reviewer.entry import ReviewerAgent           # noqa: E402
-from sysdoctor_core import base                           # noqa: E402
-from sysdoctor_core import llm as llm_module              # noqa: E402
-from sysdoctor_core.bus import Bus, Msg                   # noqa: E402
-from sysdoctor_core.schemas import (                      # noqa: E402
+import agents.diagnoser.entry as diagnoser_entry
+import agents.planner.entry as planner_entry
+from agents.diagnoser.entry import DiagnoserAgent
+from agents.planner.entry import PlannerAgent
+from agents.reviewer.entry import ReviewerAgent
+from sysdoctor_core import base
+from sysdoctor_core import llm as llm_module
+from sysdoctor_core.bus import Bus, Msg
+from sysdoctor_core.schemas import (
     Action,
     Answer,
     Ask,
@@ -34,11 +34,11 @@ from sysdoctor_core.schemas import (                      # noqa: E402
     RootCause,
     Subtask,
 )
-from sysdoctor_core.trace_eval import (                   # noqa: E402
+from sysdoctor_core.trace_eval import (
     dependency_violations,
     task_intervals,
 )
-from tools.sysprobe import client                         # noqa: E402
+from tools.sysprobe import client
 
 
 def _ev(ts, ev, **kw):
@@ -82,7 +82,11 @@ def test_duplicate_and_malformed_actions_are_deduplicated_and_fail_closed(monkey
         "df -h /tmp",
         "mystery-cmd",
     ]
-    assert [item["risk"] for item in cleaned["actions"]] == ["safe", "safe", "unverified"]
+    assert [item["risk"] for item in cleaned["actions"]] == [
+        "safe",
+        "safe",
+        "unverified",
+    ]
     assert [item["target"] for item in issues] == [
         "actions[2]",
         "actions[3]",
@@ -151,7 +155,15 @@ def test_deterministic_plan_does_not_fetch_brief(tmp_path, monkeypatch):
 
     tasks = agent.make_plan("服务很慢", {})
 
-    assert list(tasks) == ["t_resource", "t_disk", "t_network", "t_log", "t_diag", "t_review", "t_report"]
+    assert list(tasks) == [
+        "t_resource",
+        "t_disk",
+        "t_network",
+        "t_log",
+        "t_diag",
+        "t_review",
+        "t_report",
+    ]
     assert called["n"] == 0
     agent.bus.close()
 
@@ -203,7 +215,11 @@ def test_llm_plan_treats_brief_error_as_missing(tmp_path, monkeypatch):
     agent.make_plan("服务很慢", {})
 
     assert "probe down" not in seen["user"]
-    events = [json.loads(line) for line in open(tmp_path / "trace.jsonl", encoding="utf-8") if line.strip()]
+    events = [
+        json.loads(line)
+        for line in open(tmp_path / "trace.jsonl", encoding="utf-8")
+        if line.strip()
+    ]
     assert any(ev.get("ev") == "plan_brief_failed" for ev in events)
     agent.bus.close()
 
@@ -231,12 +247,16 @@ def test_entity_links_computed_once_per_diagnosis(monkeypatch):
     upstream = {
         "t_resource": {
             "status": "ok",
-            "findings": [{"severity": "high", "evidence": ["proc:1"], "detail": "proc:1: comm=x"}],
+            "findings": [
+                {"severity": "high", "evidence": ["proc:1"], "detail": "proc:1: comm=x"}
+            ],
             "evidence_map": {"proc:1": ["pid:1"]},
         },
         "t_log": {
             "status": "ok",
-            "findings": [{"severity": "high", "evidence": ["log:t1"], "detail": "log:t1: unit=y"}],
+            "findings": [
+                {"severity": "high", "evidence": ["log:t1"], "detail": "log:t1: unit=y"}
+            ],
             "evidence_map": {"log:t1": ["pid:1"]},
         },
     }
@@ -257,24 +277,35 @@ def test_entity_links_computed_once_per_diagnosis(monkeypatch):
 def test_suggest_actions_prefers_comm_and_ignores_noise_unit():
     upstream = {
         "t_resource": {
-            "findings": [{
-                "severity": "high",
-                "evidence": ["proc:1"],
-                "detail": "proc:1: comm=demo-svc; unit=devin-remote; pid=1",
-            }],
+            "findings": [
+                {
+                    "severity": "high",
+                    "evidence": ["proc:1"],
+                    "detail": "proc:1: comm=demo-svc; unit=devin-remote; pid=1",
+                }
+            ],
             "evidence_map": {"proc:1": ["pid:1", "unit:devin-remote"]},
         },
         "t_log": {
-            "findings": [{
-                "severity": "high",
-                "evidence": ["log:t1"],
-                "detail": "log:t1: unit=devin-remote; count=5",
-            }],
+            "findings": [
+                {
+                    "severity": "high",
+                    "evidence": ["log:t1"],
+                    "detail": "log:t1: unit=devin-remote; count=5",
+                }
+            ],
             "evidence_map": {"log:t1": ["unit:devin-remote"]},
         },
     }
     diagnosis = Diagnosis(
-        root_causes=[RootCause(id="rc1", summary="x", findings=["t_resource#0", "t_log#0"], confidence=0.8)]
+        root_causes=[
+            RootCause(
+                id="rc1",
+                summary="x",
+                findings=["t_resource#0", "t_log#0"],
+                confidence=0.8,
+            )
+        ]
     )
 
     actions = DiagnoserAgent("diagnoser")._suggest_actions(diagnosis, upstream)
@@ -298,7 +329,9 @@ def test_merge_correlated_remaps_actions_to_surviving_root_cause():
     diagnosis = Diagnosis(
         root_causes=[
             RootCause(id="rc1", summary="日志", findings=["t_log#0"], confidence=0.8),
-            RootCause(id="rc2", summary="进程", findings=["t_resource#0"], confidence=0.8),
+            RootCause(
+                id="rc2", summary="进程", findings=["t_resource#0"], confidence=0.8
+            ),
         ],
         actions=[
             Action(cmd="df -h /", purpose="核对磁盘", for_="rc2"),
@@ -317,12 +350,16 @@ def test_last_attempt_ask_does_not_waste_follow_up(monkeypatch):
     upstream = {
         "t_resource": {
             "status": "ok",
-            "findings": [{"severity": "high", "evidence": ["proc:1"], "detail": "proc:1: comm=x"}],
+            "findings": [
+                {"severity": "high", "evidence": ["proc:1"], "detail": "proc:1: comm=x"}
+            ],
             "evidence_map": {"proc:1": ["pid:1"]},
         },
         "t_log": {
             "status": "ok",
-            "findings": [{"severity": "high", "evidence": ["log:t1"], "detail": "log:t1: unit=y"}],
+            "findings": [
+                {"severity": "high", "evidence": ["log:t1"], "detail": "log:t1: unit=y"}
+            ],
             "evidence_map": {"log:t1": ["unit:y"]},
         },
     }
@@ -330,12 +367,14 @@ def test_last_attempt_ask_does_not_waste_follow_up(monkeypatch):
 
     def fake_chat_json(*args, **kwargs):
         calls["chat"] += 1
-        return CompactDiagnosis(rc=[], a=Ask(capability="log", question="再看一下", target="log:t1"))
+        return CompactDiagnosis(
+            rc=[], a=Ask(capability="log", question="再看一下", target="log:t1")
+        )
 
     monkeypatch.setattr(diagnoser_entry, "chat_json", fake_chat_json)
     agent = DiagnoserAgent("diagnoser")
-    agent.follow_up = (
-        lambda ask, evidence_ids: calls.__setitem__("follow_up", calls["follow_up"] + 1)
+    agent.follow_up = lambda ask, evidence_ids: (
+        calls.__setitem__("follow_up", calls["follow_up"] + 1)
         or {"answer": "无", "evidence": []}
     )
 
@@ -365,14 +404,25 @@ def test_ask_reuses_successful_probe_cache_for_same_args(monkeypatch):
 
     def fake_probe(sub, /, **kwargs):
         calls.append((sub, kwargs))
-        return {"items": [{"id": "disk:/", "mount": "/", "use_pct": 90.0}], "anomalies": ["disk:/"]}
+        return {
+            "items": [{"id": "disk:/", "mount": "/", "use_pct": 90.0}],
+            "anomalies": ["disk:/"],
+        }
 
     monkeypatch.setattr(client, "probe", fake_probe)
-    monkeypatch.setattr(base, "chat_json", lambda *args, **kwargs: Answer(answer="无新异常", evidence=["disk:/"]))
+    monkeypatch.setattr(
+        base,
+        "chat_json",
+        lambda *args, **kwargs: Answer(answer="无新异常", evidence=["disk:/"]),
+    )
     agent = _CachingAnalyst("storage_analyst", Bus(os.devnull))
 
-    first = agent.handle(Msg("planner", "storage_analyst", "task", {"task_id": "t_disk"}))
-    second = agent.handle(Msg("diagnoser", "storage_analyst", "ask", {"question": "再看看"}))
+    first = agent.handle(
+        Msg("planner", "storage_analyst", "task", {"task_id": "t_disk"})
+    )
+    second = agent.handle(
+        Msg("diagnoser", "storage_analyst", "ask", {"question": "再看看"})
+    )
 
     assert first["status"] == "ok"
     assert second["answer"] == "无新异常"
@@ -392,23 +442,42 @@ def test_probe_cache_never_caches_failure_and_isolates_args(monkeypatch):
             )
 
     calls = []
-    responses = iter([
-        {"error": "probe down"},
-        {"items": [{"id": "disk:/", "mount": "/", "use_pct": 90.0}], "anomalies": ["disk:/"]},
-        {"items": [{"id": "disk:/var", "mount": "/var", "use_pct": 95.0}], "anomalies": ["disk:/var"]},
-    ])
+    responses = iter(
+        [
+            {"error": "probe down"},
+            {
+                "items": [{"id": "disk:/", "mount": "/", "use_pct": 90.0}],
+                "anomalies": ["disk:/"],
+            },
+            {
+                "items": [{"id": "disk:/var", "mount": "/var", "use_pct": 95.0}],
+                "anomalies": ["disk:/var"],
+            },
+        ]
+    )
 
     def fake_probe(sub, /, **kwargs):
         calls.append(kwargs)
         return next(responses)
 
     monkeypatch.setattr(client, "probe", fake_probe)
-    monkeypatch.setattr(base, "chat_json", lambda *args, **kwargs: Answer(answer="无新异常", evidence=["disk:/var"]))
+    monkeypatch.setattr(
+        base,
+        "chat_json",
+        lambda *args, **kwargs: Answer(answer="无新异常", evidence=["disk:/var"]),
+    )
     agent = _CacheAnalyst("storage_analyst", Bus(os.devnull))
 
     first = agent.handle(Msg("diagnoser", "storage_analyst", "ask", {"question": "q"}))
     second = agent.handle(Msg("diagnoser", "storage_analyst", "ask", {"question": "q"}))
-    third = agent.handle(Msg("diagnoser", "storage_analyst", "ask", {"question": "q", "target": "disk:/var"}))
+    third = agent.handle(
+        Msg(
+            "diagnoser",
+            "storage_analyst",
+            "ask",
+            {"question": "q", "target": "disk:/var"},
+        )
+    )
 
     assert first["status"] == "failed"
     assert second["answer"] == "无新异常"

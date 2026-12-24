@@ -9,7 +9,6 @@
 import threading
 
 import pytest
-
 from hive.kernel.admission import (
     AdmissionConfig,
     AdmissionController,
@@ -32,13 +31,14 @@ def test_token_bucket_refills_over_time():
     assert bucket.try_acquire(now=0.0) is True
     assert bucket.try_acquire(now=0.0) is False
 
-    # 过了 1 秒，桶里应该补回 1 个。
     assert bucket.try_acquire(now=1.0) is True
 
 
 def test_admission_allows_and_release():
     """正常放行后 inflight 加一，release 后减一。"""
-    ctl = AdmissionController(AdmissionConfig(max_inflight=2, min_free_kv_blocks=10, rate_per_s=100))
+    ctl = AdmissionController(
+        AdmissionConfig(max_inflight=2, min_free_kv_blocks=10, rate_per_s=100)
+    )
 
     decision = ctl.try_admit(est_tokens=100, free_kv_blocks=1000)
     assert decision.allowed is True
@@ -50,7 +50,9 @@ def test_admission_allows_and_release():
 
 def test_admission_rejects_when_inflight_full():
     """在途数达到上限时拒绝，且不消耗令牌。"""
-    ctl = AdmissionController(AdmissionConfig(max_inflight=1, min_free_kv_blocks=10, rate_per_s=100))
+    ctl = AdmissionController(
+        AdmissionConfig(max_inflight=1, min_free_kv_blocks=10, rate_per_s=100)
+    )
 
     assert ctl.try_admit(100, 1000).allowed is True
     decision = ctl.try_admit(100, 1000)
@@ -62,7 +64,9 @@ def test_admission_rejects_when_inflight_full():
 
 def test_admission_rejects_when_kv_low():
     """KV 空闲块低于阈值时拒绝。"""
-    ctl = AdmissionController(AdmissionConfig(max_inflight=4, min_free_kv_blocks=100, rate_per_s=100))
+    ctl = AdmissionController(
+        AdmissionConfig(max_inflight=4, min_free_kv_blocks=100, rate_per_s=100)
+    )
 
     decision = ctl.try_admit(100, free_kv_blocks=99)
 
@@ -88,7 +92,9 @@ def test_admission_rejects_when_rate_limited():
 
 def test_release_twice_raises():
     """重复释放是编程错误，必须报错而不是把计数减成负数。"""
-    ctl = AdmissionController(AdmissionConfig(max_inflight=1, min_free_kv_blocks=0, rate_per_s=100))
+    ctl = AdmissionController(
+        AdmissionConfig(max_inflight=1, min_free_kv_blocks=0, rate_per_s=100)
+    )
     assert ctl.try_admit(100, 1000).allowed is True
     ctl.release()
 
@@ -104,15 +110,12 @@ def test_invalid_config_rejected():
         AdmissionConfig(min_free_kv_blocks=-1).validate()
 
 
-# ── 以下用例覆盖 M0 实测后新增的 KV / 优先级 / token 桶语义 ──────────────
+# ── KV / 优先级 / token 桶语义 ──────────────
 
 
 def _config(**overrides) -> AdmissionConfig:
-    """造一份"默认能放行"的配置，再按用例覆盖个别字段。
-
-    为什么用关键字参数 + 字典解包：
-        每个用例只关心一两个阈值，没必要重复写 8 个字段；
-        `{**base, **overrides}` 的写法是"先展开 base，再用 overrides 覆盖同名键"。
+    """生成一份默认可放行的配置，再按用例覆盖个别字段。
+    用关键字参数 + 字典解包：每个用例只关心一两个阈值，避免重复写全量字段。
     """
     base = dict(
         max_inflight=10,
@@ -131,7 +134,9 @@ def test_kv_gate_subtracts_request_size_before_reserve():
     total=1000、ratio=0.1 → reserve=100 块。
     free=110 时 110-10=100 刚好够；free=109 时只剩 99，必须拒绝。
     """
-    ctl = AdmissionController(_config(total_kv_blocks=1000, kv_reserve_ratio=0.1, block_size=16))
+    ctl = AdmissionController(
+        _config(total_kv_blocks=1000, kv_reserve_ratio=0.1, block_size=16)
+    )
 
     assert ctl.try_admit(est_tokens=160, free_kv_blocks=110).allowed is True
     ctl.release()
@@ -144,7 +149,12 @@ def test_kv_gate_subtracts_request_size_before_reserve():
 def test_kv_reserve_uses_larger_of_ratio_and_floor():
     """reserve = max(min_free_kv_blocks, ceil(total × ratio))，不是二选一。"""
     ctl = AdmissionController(
-        _config(min_free_kv_blocks=50, total_kv_blocks=1000, kv_reserve_ratio=0.1, block_size=16)
+        _config(
+            min_free_kv_blocks=50,
+            total_kv_blocks=1000,
+            kv_reserve_ratio=0.1,
+            block_size=16,
+        )
     )
 
     # reserve = max(50, 100) = 100；est=16 → need=1。
@@ -203,7 +213,13 @@ def test_release_with_mixed_priorities_requires_explicit_priority():
 def test_token_bucket_charges_est_tokens():
     """token 桶按 est_tokens 扣费，长请求比短请求更快触发限流。"""
     ctl = AdmissionController(
-        _config(max_inflight=10, rate_per_s=100, burst=100, token_rate_per_s=10, token_burst=20)
+        _config(
+            max_inflight=10,
+            rate_per_s=100,
+            burst=100,
+            token_rate_per_s=10,
+            token_burst=20,
+        )
     )
 
     assert ctl.try_admit(15, 1000, now=0.0).allowed is True
@@ -213,7 +229,6 @@ def test_token_bucket_charges_est_tokens():
     assert decision.reason == "token_rate_limited"
     assert decision.retry_after_ms > 0
 
-    # 过了 1 秒，桶里补回 10 个令牌，刚好够。
     assert ctl.try_admit(10, 1000, now=1.0).allowed is True
 
 

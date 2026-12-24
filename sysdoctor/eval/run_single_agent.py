@@ -9,7 +9,6 @@ import time
 from pathlib import Path
 
 from pydantic import Field
-
 from sysdoctor_core import prompts
 from sysdoctor_core.base import AnalystAgent
 from sysdoctor_core.llm import chat_json
@@ -51,11 +50,11 @@ def collect() -> tuple[dict, dict]:
 
 
 def anomaly_view(data: dict) -> dict:
-    """只保留异常 items 的对照视图。
+    """过滤出仅含异常 items 的对照视图，并记录隐藏的正常条目数。
 
-    full 视图说明“原始证据直接塞给一个上下文”的扩展性问题；anomalies 视图
-    则给出更公平的优化 single baseline：它也使用探针异常索引，但仍要在一个
-    上下文里同时做跨域归因和建议生成。
+    full 视图用于暴露“原始证据全量塞入单上下文”的扩展性问题；anomalies 视图
+    是更公平的优化 single baseline：同样使用探针异常索引，但仍在单上下文内
+    完成跨域归因与建议生成。
     """
     compact = {}
     for name, result in data.items():
@@ -88,7 +87,11 @@ def run_once(question: str, input_view: str = "full") -> dict:
     start = time.perf_counter()
     data, errors = collect()
     if errors:
-        return {"status": "failed", "errors": errors, "duration_ms": (time.perf_counter() - start) * 1000}
+        return {
+            "status": "failed",
+            "errors": errors,
+            "duration_ms": (time.perf_counter() - start) * 1000,
+        }
 
     model_input = anomaly_view(data) if input_view == "anomalies" else data
     # 使用 sort_keys=True + 紧凑分隔符，与多智能体 pack_context 的规范化 JSON 格式公平对齐
@@ -109,8 +112,8 @@ def run_once(question: str, input_view: str = "full") -> dict:
             retries=1,
         )
     except Exception as exc:
-        # 输入超过端侧模型上下文也是实验结果，而不是脚本异常。把它结构化记录下来，
-        # 否则最有说服力的 single-agent 失败证据会以 traceback 形式丢失。
+        # 上下文超限等模型失败属于实验结果而非脚本异常；结构化记录，
+        # 避免关键的 single-agent 失败证据以 traceback 形式丢失。
         return {
             "status": "failed",
             "error": str(exc)[:500],
@@ -122,7 +125,11 @@ def run_once(question: str, input_view: str = "full") -> dict:
     clean = validate(found, allowed)
     duration = (time.perf_counter() - start) * 1000
     if not clean.root_causes:
-        return {"status": "failed", "error": "没有证据支持的根因", "duration_ms": duration}
+        return {
+            "status": "failed",
+            "error": "没有证据支持的根因",
+            "duration_ms": duration,
+        }
     return {
         "status": "ok",
         "diagnosis": clean.model_dump(by_alias=True),
@@ -143,7 +150,12 @@ def main() -> int:
         default="full",
         help="full=完整原始探针；anomalies=只看异常 items 的优化 single 对照",
     )
-    parser.add_argument("--expect", action="append", default=[], help="必须覆盖的探针证据 id，可重复传入")
+    parser.add_argument(
+        "--expect",
+        action="append",
+        default=[],
+        help="必须覆盖的探针证据 id，可重复传入",
+    )
     args = parser.parse_args()
 
     rows = []
@@ -159,7 +171,9 @@ def main() -> int:
         row["coverage"] = len(required & covered) / len(required) if required else 1.0
         row["correct"] = row["status"] == "ok" and required <= covered
         rows.append(row)
-        print(f"single{index}: {row['status']} correct={row['correct']} {row['duration_ms'] / 1000:.2f}s")
+        print(
+            f"single{index}: {row['status']} correct={row['correct']} {row['duration_ms'] / 1000:.2f}s"
+        )
 
     ok = [row["duration_ms"] for row in rows if row["status"] == "ok"]
     result = {
@@ -173,8 +187,16 @@ def main() -> int:
     if args.out:
         path = Path(args.out)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(json.dumps({key: value for key, value in result.items() if key != "runs"}, ensure_ascii=False, indent=2))
+        path.write_text(
+            json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    print(
+        json.dumps(
+            {key: value for key, value in result.items() if key != "runs"},
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
     return 0 if all(row["correct"] for row in rows) else 1
 
 

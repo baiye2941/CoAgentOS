@@ -1,12 +1,10 @@
-"""
-trace_eval 的离线自检。
+"""trace_eval 的离线自检。
 
-这里不启动任何智能体，只用人工构造的事件流验证评分算法：
-    并发峰值怎么算、双向交互怎么配对、依赖违例怎么发现、串并对比怎么算。
+不启动智能体，只用人工构造的事件流验证评分算法：并发峰值计算、双向交互配对、
+依赖违例发现与串并对比口径。
 
-为什么要人工构造而不是跑真流程：
-    真流程测试的是系统集成；这里测试的是评分口径。
-    两件事混在一起时，失败了你不知道是系统错了还是评分器错了。
+人工构造而非跑真流程：真流程测试系统集成，这里测试评分口径；
+两者混合时无法定位失败出在系统还是评分器。
 """
 
 import os
@@ -16,7 +14,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sysdoctor_core.trace_eval import (  # noqa: E402
+from sysdoctor_core.trace_eval import (
     analyze_trace,
     check_requirements,
     compare_durations,
@@ -28,15 +26,15 @@ from sysdoctor_core.trace_eval import (  # noqa: E402
 
 
 def _ev(ts, ev, **kw):
-    """造一条 trace 事件。字典解包 **kw 把调用处多写的字段原样并进去。"""
+    """造一条 trace 事件；调用处多余的字段原样并入。"""
     return {"ts": ts, "ev": ev, **kw}
 
 
 def _good_trace():
     """构造一份理论上应该全 PASS 的 trace。
 
-    时间单位是秒，和 Bus.log 写入的 time.time() 一致；
-    这里从 0 开始只是为了好算，绝对值不影响算法。
+    时间单位是秒，与 Bus.log 写入的 time.time() 一致；
+    从 0 开始仅为便于计算，绝对值不影响算法。
     """
     events = [
         _ev(0.0, "run_start"),
@@ -67,16 +65,37 @@ def _good_trace():
         # 不关心业务正文，所以 body 在这里可以省略。
         events.extend(
             [
-                _ev(start - 0.01, "msg", id=i, frm="planner", to=agent, kind="task", reply_to=None),
+                _ev(
+                    start - 0.01,
+                    "msg",
+                    id=i,
+                    frm="planner",
+                    to=agent,
+                    kind="task",
+                    reply_to=None,
+                ),
                 _ev(start, "task_start", task=task, deps=[]),
                 _ev(end, "task_end", task=task, state="done"),
-                _ev(end + 0.01, "msg", id=100 + i, frm=agent, to="planner", kind="task_reply", reply_to=i),
+                _ev(
+                    end + 0.01,
+                    "msg",
+                    id=100 + i,
+                    frm=agent,
+                    to="planner",
+                    kind="task_reply",
+                    reply_to=i,
+                ),
             ]
         )
 
     events.extend(
         [
-            _ev(1.40, "task_start", task="t_diagnose", deps=["t_resource", "t_disk", "t_network", "t_log"]),
+            _ev(
+                1.40,
+                "task_start",
+                task="t_diagnose",
+                deps=["t_resource", "t_disk", "t_network", "t_log"],
+            ),
             _ev(1.90, "task_end", task="t_diagnose", state="done"),
             _ev(2.00, "run_end"),
         ]
@@ -152,6 +171,5 @@ def test_analyze_trace_uses_only_last_run():
     ]
     summary = analyze_trace(old + new)
     assert [item["task"] for item in summary["tasks"]] == ["new"]
-    # time.time() 是浮点数，0.1 不能精确二进制表示；
-    # pytest.approx 允许极小误差，正是为这种浮点比较准备的。
+    # 0.1 等小数无法精确二进制表示，用 pytest.approx 容忍极小浮点误差。
     assert summary["duration_ms"] == pytest.approx(1200.0)

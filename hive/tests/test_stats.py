@@ -5,7 +5,6 @@
 """
 
 import pytest
-
 from hive.bench.stats import percentile, summarize
 
 

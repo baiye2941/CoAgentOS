@@ -28,7 +28,7 @@ mkdir -p "$UV_CACHE_DIR" "$PIP_CACHE_DIR" "$HF_HOME" "$MODELSCOPE_CACHE" \
 HOST="${STUDIO_HOST:-127.0.0.1}"
 PORT="${STUDIO_PORT:-7860}"
 
-# 非回环绑定时提醒或要求设置 COAGENT_TOKEN，避免未鉴权暴露 /api/*
+# 非回环绑定且未设置 COAGENT_TOKEN 会暴露未鉴权的 /api/*；此处仅告警，不阻断启动
 if [[ "$HOST" != "127.0.0.1" && "$HOST" != "localhost" && "$HOST" != "::1" && -z "${COAGENT_TOKEN:-}" ]]; then
   echo "[WARN] STUDIO_HOST=${HOST} 为非本机回环地址且未设置 COAGENT_TOKEN，建议设置访问令牌后再对外监听。" >&2
 fi

@@ -1,16 +1,8 @@
 #!/usr/bin/env python3
-"""Generate official defense deliverables for CoAgentOS / SysDoctor.
+"""Generate defense deliverables `docs/CoAgentOS-设计文档.pdf` and `docs/defense_ppt.pptx` (pure stdlib + headless Edge/Chromium).
 
-Outputs (zero third-party pip packages required; pure Python stdlib + Edge headless):
-- `docs/CoAgentOS-设计文档.pdf`: Print-ready A4 Chinese technical design document
-  rendered from semantic HTML/CSS + inline SVG architecture diagrams via `msedge.exe`
-  (or Chromium/Chrome if available on Linux/macOS).
-- `docs/defense_ppt.pptx`: Valid 16:9 editable OpenXML PresentationML deck (12 slides)
-  built directly with stdlib `zipfile` + XML and self-checked with `ElementTree`.
-
-All quantitative metrics (Qwen3-8B T4 benchmark, scenario matrix, model catalog,
-guardrail matrix) are read dynamically from repository JSON files at build time
-so no stale or fabricated figures ever enter the deliverables.
+All quantitative metrics are read from repository JSON at build time, so no
+stale or fabricated figures enter the deliverables.
 """
 
 from __future__ import annotations
@@ -21,7 +13,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -58,15 +49,32 @@ def _fmt_num(val: Any, digits: int = 1, default: str = "—") -> str:
 
 def collect_live_metrics(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
     """Load real benchmark, scenario matrix, model catalog, and guardrail matrix data."""
-    live_direct = _read_json(repo_root / "runs" / "sysdoctor-live-direct" / "benchmark.json") or {}
-    live_bench = _read_json(repo_root / "runs" / "sysdoctor-live-bench" / "benchmark.json") or {}
-    scenario_matrix = _read_json(repo_root / "runs" / "scenario-matrix" / "matrix.json") or {}
-    guardrail_matrix = _read_json(repo_root / "runs" / "guardrail-matrix" / "matrix.json")
+    live_direct = (
+        _read_json(repo_root / "runs" / "sysdoctor-live-direct" / "benchmark.json")
+        or {}
+    )
+    live_bench = (
+        _read_json(repo_root / "runs" / "sysdoctor-live-bench" / "benchmark.json") or {}
+    )
+    scenario_matrix = (
+        _read_json(repo_root / "runs" / "scenario-matrix" / "matrix.json") or {}
+    )
+    guardrail_matrix = _read_json(
+        repo_root / "runs" / "guardrail-matrix" / "matrix.json"
+    )
     catalog = _read_json(repo_root / "scripts" / "model_catalog.json") or {}
 
     direct_runs = live_direct.get("runs") or []
-    s_runs = [r["duration_ms"] for r in direct_runs if r.get("mode") == "serial" and r.get("duration_ms") is not None]
-    p_runs = [r["duration_ms"] for r in direct_runs if r.get("mode") == "parallel" and r.get("duration_ms") is not None]
+    s_runs = [
+        r["duration_ms"]
+        for r in direct_runs
+        if r.get("mode") == "serial" and r.get("duration_ms") is not None
+    ]
+    p_runs = [
+        r["duration_ms"]
+        for r in direct_runs
+        if r.get("mode") == "parallel" and r.get("duration_ms") is not None
+    ]
     cold_warm = None
     if len(s_runs) >= 2 and len(p_runs) >= 2:
         cold_s, warm_s = s_runs[0], sum(s_runs[1:]) / len(s_runs[1:])
@@ -93,7 +101,11 @@ def collect_live_metrics(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
             passed = sum(1 for c in cases if c.get("passed") or c.get("ok"))
         cats = guardrail_matrix.get("categories") or gm_stats.get("categories") or {}
         if isinstance(cats, list):
-            cats_map = {str(c.get("name") or c.get("category") or f"cat{i}"): c for i, c in enumerate(cats) if isinstance(c, dict)}
+            cats_map = {
+                str(c.get("name") or c.get("category") or f"cat{i}"): c
+                for i, c in enumerate(cats)
+                if isinstance(c, dict)
+            }
         elif isinstance(cats, dict):
             cats_map = cats
         else:
@@ -293,7 +305,11 @@ def build_design_html(metrics: dict[str, Any]) -> str:
                 if isinstance(cinfo, dict):
                     cp = cinfo.get("passed", "—")
                     ct = cinfo.get("total", "—")
-                    cdesc = cinfo.get("note") or cinfo.get("description") or cat_notes.get(cname, "")
+                    cdesc = (
+                        cinfo.get("note")
+                        or cinfo.get("description")
+                        or cat_notes.get(cname, "")
+                    )
                     cat_rows += f"<tr><td><code>{_esc(cname)}</code></td><td>{_esc(cp)} / {_esc(ct)}</td><td>{_esc(cdesc)}</td></tr>"
                 else:
                     cat_rows += f"<tr><td><code>{_esc(cname)}</code></td><td>{_esc(cinfo)}</td><td></td></tr>"
@@ -305,8 +321,8 @@ def build_design_html(metrics: dict[str, Any]) -> str:
     if cw:
         cw_html = f"""
 <p><strong>冷/热轮次拆解（live-direct 3 轮原始数据推导）</strong>：
-第 1 轮（冷启动/缓存预热）串行 {cw['cold_serial_ms']} ms → 并行 {cw['cold_parallel_ms']} ms（{cw['cold_speedup']}×）；
-第 2–3 轮稳态均值 串行 {cw['warm_serial_ms']} ms → 并行 {cw['warm_parallel_ms']} ms（<strong>{cw['warm_speedup']}×</strong>，耗时降低 <strong>{cw['warm_reduction_pct']}%</strong>）。</p>
+第 1 轮（冷启动/缓存预热）串行 {cw["cold_serial_ms"]} ms → 并行 {cw["cold_parallel_ms"]} ms（{cw["cold_speedup"]}×）；
+第 2–3 轮稳态均值 串行 {cw["warm_serial_ms"]} ms → 并行 {cw["warm_parallel_ms"]} ms（<strong>{cw["warm_speedup"]}×</strong>，耗时降低 <strong>{cw["warm_reduction_pct"]}%</strong>）。</p>
 """
 
     return f"""<!doctype html>
@@ -420,16 +436,16 @@ def build_design_html(metrics: dict[str, Any]) -> str:
     <span class="badge">2026 全国大学生计算机系统能力大赛 · OS 功能挑战赛道</span>
     <h1>CoAgentOS / SysDoctor</h1>
     <p class="sub">基于 AIOS 多智能体协作与 Rust 确定性探针的 Linux 主机巡检、故障根因诊断与安全修复工作台</p>
-    <p class="muted">本文档依据仓库实时产物自动汇总生成（{_esc(metrics['generated_utc'])}）。代码许可证：MIT；文档许可证：CC-BY-SA 4.0。</p>
+    <p class="muted">本文档依据仓库实时产物自动汇总生成（{_esc(metrics["generated_utc"])}）。代码许可证：MIT；文档许可证：CC-BY-SA 4.0。</p>
     <div class="kpi-grid">
       <div class="kpi"><div class="v">{d_speedup:.2f}×</div><div class="l">T4 真机并行加速比（-{d_red:.1f}%）</div></div>
-      <div class="kpi"><div class="v">{sm.get('correct', 0)}/{sm.get('scenarios', 0)}</div><div class="l">故障场景矩阵全通过（含负对照）</div></div>
+      <div class="kpi"><div class="v">{sm.get("correct", 0)}/{sm.get("scenarios", 0)}</div><div class="l">故障场景矩阵全通过（含负对照）</div></div>
       <div class="kpi"><div class="v">8 类</div><div class="l">协作智能体 · 峰值并发 4 · 0 违例</div></div>
       <div class="kpi"><div class="v">≤8B</div><div class="l">默认合规量化模型 qwen3-8b-awq</div></div>
     </div>
   </div>
   <div class="cover-meta">
-    <div><strong>默认部署模型</strong>：<code>{_esc(metrics['catalog_default'])}</code>（<code>served_name: qwen3-8b</code>，端侧 ≤8B 合规；另提供 ≤4B/2B/0.8B 轻量化选项与显式标注的 9B 可选升级项）</div>
+    <div><strong>默认部署模型</strong>：<code>{_esc(metrics["catalog_default"])}</code>（<code>served_name: qwen3-8b</code>，端侧 ≤8B 合规；另提供 ≤4B/2B/0.8B 轻量化选项与显式标注的 9B 可选升级项）</div>
     <div><strong>历史实测归档</strong>：Tesla T4 16GB · <code>Qwen3-8B-GPTQ-Int4</code>（<code>runs/sysdoctor-live-direct/benchmark.json</code>）</div>
     <div><strong>演示视频（百度网盘）</strong>：待上传（正式提交前填入链接与提取码，详见 README.md）</div>
     <div><strong>源码与可复现包</strong>：<code>scripts/package_release.py</code> · <code>scripts/self_test.py</code> · <code>Start-CoAgentOS.cmd</code> / <code>start-coagentos.sh</code></div>
@@ -577,28 +593,44 @@ def render_pdf(html_content: str, out_pdf: Path) -> dict[str, Any]:
             f"--print-to-pdf={tmp_pdf}",
             html_path.resolve().as_uri(),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=60, check=False
+        )
         if not tmp_pdf.is_file() or tmp_pdf.stat().st_size == 0:
             # Older Chromium/Edge builds use `--headless` instead of `--headless=new`.
             cmd[1] = "--headless"
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=60, check=False
+            )
         if not tmp_pdf.is_file() or tmp_pdf.stat().st_size == 0:
-            raise RuntimeError(f"PDF export failed (rc={proc.returncode}): {proc.stderr or proc.stdout}")
+            raise RuntimeError(
+                f"PDF export failed (rc={proc.returncode}): {proc.stderr or proc.stdout}"
+            )
         os.replace(tmp_pdf, out_pdf)
 
     raw = out_pdf.read_bytes()
     if not raw.startswith(b"%PDF-"):
         raise RuntimeError(f"Output file is not a valid PDF: {out_pdf}")
     # Count PDF page objects conservatively via /Type /Page (excluding /Pages).
-    page_count = raw.count(b"/Type /Page\n") + raw.count(b"/Type /Page/") + raw.count(b"/Type/Page")
+    page_count = (
+        raw.count(b"/Type /Page\n")
+        + raw.count(b"/Type /Page/")
+        + raw.count(b"/Type/Page")
+    )
     if page_count == 0:
         import re
 
         page_count = len(re.findall(rb"/Type\s*/Page(?!s)\b", raw))
-    return {"path": str(out_pdf), "bytes": len(raw), "pages_est": page_count, "browser": browser}
+    return {
+        "path": str(out_pdf),
+        "bytes": len(raw),
+        "pages_est": page_count,
+        "browser": browser,
+    }
 
 
 # ── Pure-stdlib OpenXML PPTX builder (16:9 PresentationML) ───────────────────
+
 
 def _xml_escape(text: str) -> str:
     return (
@@ -611,8 +643,21 @@ def _xml_escape(text: str) -> str:
     )
 
 
-def _rect_xml(sp_id: int, name: str, x: int, y: int, cx: int, cy: int, fill_hex: str, line_hex: str | None = None) -> str:
-    line_part = f'<a:ln w="12700"><a:solidFill><a:srgbClr val="{line_hex}"/></a:solidFill></a:ln>' if line_hex else "<a:ln><a:noFill/></a:ln>"
+def _rect_xml(
+    sp_id: int,
+    name: str,
+    x: int,
+    y: int,
+    cx: int,
+    cy: int,
+    fill_hex: str,
+    line_hex: str | None = None,
+) -> str:
+    line_part = (
+        f'<a:ln w="12700"><a:solidFill><a:srgbClr val="{line_hex}"/></a:solidFill></a:ln>'
+        if line_hex
+        else "<a:ln><a:noFill/></a:ln>"
+    )
     return (
         f'<p:sp><p:nvSpPr><p:cNvPr id="{sp_id}" name="{_xml_escape(name)}"/>'
         f"<p:cNvSpPr/><p:nvPr/></p:nvSpPr>"
@@ -661,7 +706,17 @@ def _textbox_xml(
     )
 
 
-def _build_slide_xml(title: str, subtitle: str, bullets: list[str], *, page_no: int, total_pages: int, kpis: list[tuple[str, str]] | None = None, is_cover: bool = False, footer_note: str = "CoAgentOS / SysDoctor · 2026 OS 功能挑战赛道") -> str:
+def _build_slide_xml(
+    title: str,
+    subtitle: str,
+    bullets: list[str],
+    *,
+    page_no: int,
+    total_pages: int,
+    kpis: list[tuple[str, str]] | None = None,
+    is_cover: bool = False,
+    footer_note: str = "CoAgentOS / SysDoctor · 2026 OS 功能挑战赛道",
+) -> str:
     shapes: list[str] = []
     sid = 2
     if is_cover:
@@ -677,13 +732,40 @@ def _build_slide_xml(title: str, subtitle: str, bullets: list[str], *, page_no: 
                 1050000,
                 10500000,
                 480000,
-                [("2026 全国大学生计算机系统能力大赛 · OS 功能挑战赛道", 16, True, "93C5FD")],
+                [
+                    (
+                        "2026 全国大学生计算机系统能力大赛 · OS 功能挑战赛道",
+                        16,
+                        True,
+                        "93C5FD",
+                    )
+                ],
             )
         )
         sid += 1
-        shapes.append(_textbox_xml(sid, "title", 680000, 1680000, 10800000, 1150000, [(title, 44, True, "FFFFFF")]))
+        shapes.append(
+            _textbox_xml(
+                sid,
+                "title",
+                680000,
+                1680000,
+                10800000,
+                1150000,
+                [(title, 44, True, "FFFFFF")],
+            )
+        )
         sid += 1
-        shapes.append(_textbox_xml(sid, "subtitle", 680000, 2900000, 10200000, 950000, [(subtitle, 20, False, "CBD5E1")]))
+        shapes.append(
+            _textbox_xml(
+                sid,
+                "subtitle",
+                680000,
+                2900000,
+                10200000,
+                950000,
+                [(subtitle, 20, False, "CBD5E1")],
+            )
+        )
         sid += 1
         if kpis:
             card_w = 2480000
@@ -691,7 +773,18 @@ def _build_slide_xml(title: str, subtitle: str, bullets: list[str], *, page_no: 
             start_x = 680000
             for idx, (val, lbl) in enumerate(kpis[:4]):
                 cx = start_x + idx * (card_w + gap)
-                shapes.append(_rect_xml(sid, f"kpi_bg_{idx}", cx, 4280000, card_w, 1280000, "1E293B", "334155"))
+                shapes.append(
+                    _rect_xml(
+                        sid,
+                        f"kpi_bg_{idx}",
+                        cx,
+                        4280000,
+                        card_w,
+                        1280000,
+                        "1E293B",
+                        "334155",
+                    )
+                )
                 sid += 1
                 shapes.append(
                     _textbox_xml(
@@ -723,12 +816,36 @@ def _build_slide_xml(title: str, subtitle: str, bullets: list[str], *, page_no: 
         sid += 1
         shapes.append(_rect_xml(sid, "top_bar", 0, 0, SLIDE_W, 110000, "2563EB"))
         sid += 1
-        shapes.append(_textbox_xml(sid, "title", 620000, 340000, 10800000, 620000, [(title, 28, True, "0F172A")], space_after_pt=0))
+        shapes.append(
+            _textbox_xml(
+                sid,
+                "title",
+                620000,
+                340000,
+                10800000,
+                620000,
+                [(title, 28, True, "0F172A")],
+                space_after_pt=0,
+            )
+        )
         sid += 1
         if subtitle:
-            shapes.append(_textbox_xml(sid, "subtitle", 620000, 960000, 10800000, 420000, [(subtitle, 14, False, "475569")], space_after_pt=0))
+            shapes.append(
+                _textbox_xml(
+                    sid,
+                    "subtitle",
+                    620000,
+                    960000,
+                    10800000,
+                    420000,
+                    [(subtitle, 14, False, "475569")],
+                    space_after_pt=0,
+                )
+            )
             sid += 1
-        shapes.append(_rect_xml(sid, "rule", 620000, 1430000, SLIDE_W - 1240000, 18000, "E2E8F0"))
+        shapes.append(
+            _rect_xml(sid, "rule", 620000, 1430000, SLIDE_W - 1240000, 18000, "E2E8F0")
+        )
         sid += 1
 
         content_y = 1660000
@@ -739,7 +856,18 @@ def _build_slide_xml(title: str, subtitle: str, bullets: list[str], *, page_no: 
             card_w = (total_w - gap * (n - 1)) // n
             for idx, (val, lbl) in enumerate(kpis[:n]):
                 cx = 620000 + idx * (card_w + gap)
-                shapes.append(_rect_xml(sid, f"kpi_bg_{idx}", cx, content_y, card_w, 1050000, "F8FAFC", "CBD5E1"))
+                shapes.append(
+                    _rect_xml(
+                        sid,
+                        f"kpi_bg_{idx}",
+                        cx,
+                        content_y,
+                        card_w,
+                        1050000,
+                        "F8FAFC",
+                        "CBD5E1",
+                    )
+                )
                 sid += 1
                 shapes.append(
                     _textbox_xml(
@@ -757,22 +885,63 @@ def _build_slide_xml(title: str, subtitle: str, bullets: list[str], *, page_no: 
             content_y += 1260000
 
         body_h = 6100000 - content_y
-        paras = [(f"•  {line}", 16 if len(bullets) <= 5 else 14, False, "1E293B") for line in bullets]
-        shapes.append(_textbox_xml(sid, "bullets", 620000, content_y, SLIDE_W - 1240000, body_h, paras, space_after_pt=12 if len(bullets) <= 5 else 8))
+        paras = [
+            (f"•  {line}", 16 if len(bullets) <= 5 else 14, False, "1E293B")
+            for line in bullets
+        ]
+        shapes.append(
+            _textbox_xml(
+                sid,
+                "bullets",
+                620000,
+                content_y,
+                SLIDE_W - 1240000,
+                body_h,
+                paras,
+                space_after_pt=12 if len(bullets) <= 5 else 8,
+            )
+        )
         sid += 1
 
-        shapes.append(_rect_xml(sid, "foot_rule", 620000, 6280000, SLIDE_W - 1240000, 12000, "E2E8F0"))
+        shapes.append(
+            _rect_xml(
+                sid, "foot_rule", 620000, 6280000, SLIDE_W - 1240000, 12000, "E2E8F0"
+            )
+        )
         sid += 1
-        shapes.append(_textbox_xml(sid, "footer", 620000, 6350000, 8800000, 340000, [(footer_note, 10, False, "64748B")], space_after_pt=0))
+        shapes.append(
+            _textbox_xml(
+                sid,
+                "footer",
+                620000,
+                6350000,
+                8800000,
+                340000,
+                [(footer_note, 10, False, "64748B")],
+                space_after_pt=0,
+            )
+        )
         sid += 1
-        shapes.append(_textbox_xml(sid, "pg", 10400000, 6350000, 1170000, 340000, [(f"{page_no} / {total_pages}", 10, True, "475569")], align="r", space_after_pt=0))
+        shapes.append(
+            _textbox_xml(
+                sid,
+                "pg",
+                10400000,
+                6350000,
+                1170000,
+                340000,
+                [(f"{page_no} / {total_pages}", 10, True, "475569")],
+                align="r",
+                space_after_pt=0,
+            )
+        )
 
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
         'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
-        '<p:cSld><p:spTree>'
+        "<p:cSld><p:spTree>"
         '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
         '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>'
         '<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
@@ -807,7 +976,10 @@ def _slide_specs(metrics: dict[str, Any]) -> list[dict[str, Any]]:
             "subtitle": "基于 AIOS 多智能体协作与 Rust 确定性探针的 Linux 巡检诊断与安全修复工作台",
             "kpis": [
                 (d_sp, f"T4 真机并行加速 ({d_red})"),
-                (f"{sm.get('correct', 0)}/{sm.get('scenarios', 0)}", "场景矩阵通过（含负对照）"),
+                (
+                    f"{sm.get('correct', 0)}/{sm.get('scenarios', 0)}",
+                    "场景矩阵通过（含负对照）",
+                ),
                 ("8 类", "智能体协同 · 0 依赖违例"),
                 ("≤8B", "默认合规 qwen3-8b-awq"),
             ],
@@ -999,7 +1171,9 @@ def build_pptx(metrics: dict[str, Any], out_pptx: Path) -> dict[str, Any]:
         f"<Slides>{total}</Slides></Properties>"
     )
 
-    sld_ids = "".join(f'<p:sldId id="{255 + i}" r:id="rId{i + 1}"/>' for i in range(1, total + 1))
+    sld_ids = "".join(
+        f'<p:sldId id="{255 + i}" r:id="rId{i + 1}"/>' for i in range(1, total + 1)
+    )
     presentation_xml = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
@@ -1028,7 +1202,7 @@ def build_pptx(metrics: dict[str, Any], out_pptx: Path) -> dict[str, Any]:
         '<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
         'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
-        '<p:cSld><p:spTree>'
+        "<p:cSld><p:spTree>"
         '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
         '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>'
         '<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
@@ -1092,7 +1266,7 @@ def build_pptx(metrics: dict[str, Any], out_pptx: Path) -> dict[str, Any]:
         '<a:fmtScheme name="CoAgentOS">'
         '<a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>'
         '<a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>'
-        '<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>'
+        "<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>"
         '<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>'
         "</a:fmtScheme></a:themeElements></a:theme>"
     )
@@ -1130,7 +1304,9 @@ def build_pptx(metrics: dict[str, Any], out_pptx: Path) -> dict[str, Any]:
             raise RuntimeError(f"Invalid XML generated for {part_name}: {exc}") from exc
 
     tmp_pptx = out_pptx.with_suffix(".tmp.pptx")
-    with zipfile.ZipFile(tmp_pptx, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+    with zipfile.ZipFile(
+        tmp_pptx, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6
+    ) as zf:
         for part_name, xml_text in sorted(parts.items()):
             zf.writestr(part_name, xml_text.encode("utf-8"))
     os.replace(tmp_pptx, out_pptx)
@@ -1139,16 +1315,25 @@ def build_pptx(metrics: dict[str, Any], out_pptx: Path) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Build CoAgentOS defense PDF & PPTX deliverables.")
-    parser.add_argument("--pdf-out", default=str(DEFAULT_PDF_OUT), help="Output path for design PDF")
-    parser.add_argument("--pptx-out", default=str(DEFAULT_PPTX_OUT), help="Output path for defense PPTX")
+    parser = argparse.ArgumentParser(
+        description="Build CoAgentOS defense PDF & PPTX deliverables."
+    )
+    parser.add_argument(
+        "--pdf-out", default=str(DEFAULT_PDF_OUT), help="Output path for design PDF"
+    )
+    parser.add_argument(
+        "--pptx-out", default=str(DEFAULT_PPTX_OUT), help="Output path for defense PPTX"
+    )
     parser.add_argument("--skip-pdf", action="store_true", help="Skip PDF export")
     parser.add_argument("--skip-pptx", action="store_true", help="Skip PPTX export")
     parser.add_argument("--json", action="store_true", help="Emit JSON summary")
     args = parser.parse_args(argv)
 
     metrics = collect_live_metrics(REPO_ROOT)
-    result: dict[str, Any] = {"ok": True, "guardrail_matrix_loaded": metrics["guardrail_matrix"] is not None}
+    result: dict[str, Any] = {
+        "ok": True,
+        "guardrail_matrix_loaded": metrics["guardrail_matrix"] is not None,
+    }
 
     if not args.skip_pdf:
         html_doc = build_design_html(metrics)

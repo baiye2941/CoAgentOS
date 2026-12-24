@@ -50,7 +50,13 @@ class PlannerAgent(BaseAgent):
             use_llm_plan=llm_plan_override,
         )
         max_parallel = int(msg.body.get("max_parallel", 4))
-        states = run_dag(tasks, self.execute, bus=self.bus, max_parallel=max_parallel, known_caps=ALL_CAPS)
+        states = run_dag(
+            tasks,
+            self.execute,
+            bus=self.bus,
+            max_parallel=max_parallel,
+            known_caps=ALL_CAPS,
+        )
 
         report = self.bus.get_result("t_report") or {}
         diagnosis = self.bus.get_result("t_diag") or {}
@@ -74,7 +80,9 @@ class PlannerAgent(BaseAgent):
         )
         return "ok" if critical_ok else "failed"
 
-    def make_plan(self, question: str, brief: dict, *, use_llm_plan: bool | None = None) -> dict:
+    def make_plan(
+        self, question: str, brief: dict, *, use_llm_plan: bool | None = None
+    ) -> dict:
         """生成并规范化执行计划；依赖骨架由代码固定。"""
         focuses = {cap: "" for cap in ANALYSTS}
         active_llm_plan = USE_LLM_PLAN if use_llm_plan is None else bool(use_llm_plan)
@@ -87,7 +95,11 @@ class PlannerAgent(BaseAgent):
                     if isinstance(fetched, dict) and "error" not in fetched:
                         brief = fetched
                     else:
-                        err = fetched.get("error") if isinstance(fetched, dict) else fetched
+                        err = (
+                            fetched.get("error")
+                            if isinstance(fetched, dict)
+                            else fetched
+                        )
                         self.bus.log("plan_brief_failed", err=str(err)[:200])
                         brief = {}
                 except Exception as exc:  # noqa: BLE001
@@ -95,7 +107,15 @@ class PlannerAgent(BaseAgent):
                     brief = {}
             user = f"【用户问题】{question}\n【主机概况】{json.dumps(brief, ensure_ascii=False, separators=(',', ':'))}"
             try:
-                plan = chat_json(self.name, self.SYSTEM, user, Plan, temperature=0.0, max_tokens=500, retries=1)
+                plan = chat_json(
+                    self.name,
+                    self.SYSTEM,
+                    user,
+                    Plan,
+                    temperature=0.0,
+                    max_tokens=500,
+                    retries=1,
+                )
                 focuses.update(
                     (item.capability, item.focus[:200])
                     for item in plan.subtasks
@@ -119,7 +139,11 @@ class PlannerAgent(BaseAgent):
         if getattr(self, "log_since", ""):
             # 透传给 Diagnoser，使追问 log_analyst 时复用本轮日志窗口而非硬编码 2h
             tasks["t_diag"]["log_since"] = self.log_since
-        tasks["t_review"] = {"capability": "review", "depends_on": ["t_diag"], "hard": True}
+        tasks["t_review"] = {
+            "capability": "review",
+            "depends_on": ["t_diag"],
+            "hard": True,
+        }
         tasks["t_report"] = {"capability": "report", "depends_on": ["t_review"]}
         return tasks
 
@@ -127,7 +151,12 @@ class PlannerAgent(BaseAgent):
         agent = self.dispatch(task)
         upstream = {dep: self.bus.get_result(dep) for dep in task.get("depends_on", [])}
         # 同时保留 id（DAG）与 task_id（黑板键）
-        body = {**task, "task_id": task["id"], "upstream": upstream, "question": getattr(self, "question", "")}
+        body = {
+            **task,
+            "task_id": task["id"],
+            "upstream": upstream,
+            "question": getattr(self, "question", ""),
+        }
         reply = self.bus.ask(self.name, agent, "task", body, timeout=self.timeout)
         result = self.bus.get_result(task["id"]) or reply.body
         return {"status": "ok" if result.get("status") == "ok" else "failed"}
@@ -143,5 +172,12 @@ class PlannerAgent(BaseAgent):
 
         agent = sorted(candidates)[0]
         extra = {"focus": task["focus"]} if task.get("focus") else {}
-        self.bus.log("assign", task=task["id"], capability=cap, agent=agent, mode="capability", **extra)
+        self.bus.log(
+            "assign",
+            task=task["id"],
+            capability=cap,
+            agent=agent,
+            mode="capability",
+            **extra,
+        )
         return agent

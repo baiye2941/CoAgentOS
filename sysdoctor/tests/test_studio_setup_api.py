@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import json
-import os
 import socket
 import sys
 import threading
 import time
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 import requests
@@ -19,7 +16,7 @@ SYSDOCTOR_ROOT = Path(__file__).resolve().parents[1]
 if str(SYSDOCTOR_ROOT) not in sys.path:
     sys.path.insert(0, str(SYSDOCTOR_ROOT))
 
-from sysdoctor_core.studio import server as studio  # noqa: E402
+from sysdoctor_core.studio import server as studio
 
 
 @pytest.fixture
@@ -86,15 +83,22 @@ def test_hf_search_and_inspect_routes_and_validation(studio_http, monkeypatch):
             }
         ],
     }
-    monkeypatch.setattr(studio._hf_hub_mod, "search_hf_models", lambda q, **kw: fake_search)
+    monkeypatch.setattr(
+        studio._hf_hub_mod, "search_hf_models", lambda q, **kw: fake_search
+    )
     r_s = requests.get(f"{base_url}/api/hf/search?q=qwen3-4b&source=hf-mirror&limit=5")
     assert r_s.status_code == 200
     assert r_s.json()["count"] == 1
     assert r_s.json()["models"][0]["repo_id"] == "Qwen/Qwen3-4B-GGUF"
 
     # Reject invalid source and traversal repo_id
-    assert requests.get(f"{base_url}/api/hf/search?q=abc&source=evil").status_code == 400
-    assert requests.get(f"{base_url}/api/hf/inspect?repo=../../etc/passwd").status_code == 400
+    assert (
+        requests.get(f"{base_url}/api/hf/search?q=abc&source=evil").status_code == 400
+    )
+    assert (
+        requests.get(f"{base_url}/api/hf/inspect?repo=../../etc/passwd").status_code
+        == 400
+    )
 
     # Support both `repo` and `repo_id` query parameters
     captured = {}
@@ -118,7 +122,9 @@ def test_hf_search_and_inspect_routes_and_validation(studio_http, monkeypatch):
     assert r_i1.status_code == 200 and r_i1.json()["fit"] == "comfortable"
     assert captured == {"repo_id": "Qwen/Qwen3-4B-GGUF", "vram_gb": 4.0}
 
-    r_i2 = requests.get(f"{base_url}/api/hf/inspect?repo_id=Qwen/Qwen3-4B-GGUF&vram_gb=8")
+    r_i2 = requests.get(
+        f"{base_url}/api/hf/inspect?repo_id=Qwen/Qwen3-4B-GGUF&vram_gb=8"
+    )
     assert r_i2.status_code == 200 and captured["vram_gb"] == 8.0
 
 
@@ -128,7 +134,12 @@ def test_setup_recommend_local_3050_cloud_and_validate(studio_http, monkeypatch)
     # RTX 3050 Ti 4GB preset recommending Ollama q8_0
     r_3050ti = requests.post(
         f"{base_url}/api/setup/recommend",
-        json={"mode": "local", "gpu_preset": "rtx3050ti_4g", "model_id": "qwen3-1.7b-awq", "backend": "auto"},
+        json={
+            "mode": "local",
+            "gpu_preset": "rtx3050ti_4g",
+            "model_id": "qwen3-1.7b-awq",
+            "backend": "auto",
+        },
     )
     assert r_3050ti.status_code == 200
     d1 = r_3050ti.json()
@@ -149,18 +160,42 @@ def test_setup_recommend_local_3050_cloud_and_validate(studio_http, monkeypatch)
     assert "<YOUR_API_KEY>" in dc["env_preview"]
 
     # Engine command backward compatibility + ollama / llamacpp / fp8 flags
-    r_llama = requests.get(f"{base_url}/api/vllm-command?model_id=qwen3-8b-awq&gpu=rtx3050_8g&backend=llamacpp&kv_cache=q8_0")
-    assert r_llama.status_code == 200 and "llama-server" in r_llama.json()["command"] and "-ctk q8_0" in r_llama.json()["command"]
-    r_fp8 = requests.get(f"{base_url}/api/vllm-command?model_id=qwen3-8b-awq&gpu=rtx4090&backend=vllm&kv_cache=fp8")
-    assert r_fp8.status_code == 200 and "--kv-cache-dtype fp8" in r_fp8.json()["command"]
+    r_llama = requests.get(
+        f"{base_url}/api/vllm-command?model_id=qwen3-8b-awq&gpu=rtx3050_8g&backend=llamacpp&kv_cache=q8_0"
+    )
+    assert (
+        r_llama.status_code == 200
+        and "llama-server" in r_llama.json()["command"]
+        and "-ctk q8_0" in r_llama.json()["command"]
+    )
+    r_fp8 = requests.get(
+        f"{base_url}/api/vllm-command?model_id=qwen3-8b-awq&gpu=rtx4090&backend=vllm&kv_cache=fp8"
+    )
+    assert (
+        r_fp8.status_code == 200 and "--kv-cache-dtype fp8" in r_fp8.json()["command"]
+    )
 
     # /api/setup/validate delegates to setup_env.validate_local_config
     monkeypatch.setattr(
         studio._setup_mod,
         "validate_local_config",
-        lambda: {"overall": "warn", "checks": [{"id": "cfg", "label": "配置", "status": "WARN", "detail": "missing", "hint": "render"}], "next_action": "render"},
+        lambda: {
+            "overall": "warn",
+            "checks": [
+                {
+                    "id": "cfg",
+                    "label": "配置",
+                    "status": "WARN",
+                    "detail": "missing",
+                    "hint": "render",
+                }
+            ],
+            "next_action": "render",
+        },
     )
-    r_val = requests.post(f"{base_url}/api/setup/validate", json={"probe_endpoint": False})
+    r_val = requests.post(
+        f"{base_url}/api/setup/validate", json={"probe_endpoint": False}
+    )
     assert r_val.status_code == 200
     dv = r_val.json()
     assert dv["overall"] in ("ready", "warn", "blocked")
@@ -203,7 +238,10 @@ def test_benchmarks_summary_and_arbitrary_hf_download(studio_http, monkeypatch):
     )
     assert r_dl.status_code == 200
     deadline = time.time() + 3.0
-    while studio.STATE.download_state["status"] == "downloading" and time.time() < deadline:
+    while (
+        studio.STATE.download_state["status"] == "downloading"
+        and time.time() < deadline
+    ):
         time.sleep(0.05)
     assert seen == {"model": "Qwen/Qwen3-4B-GGUF", "source": "hf-mirror"}
     assert studio.STATE.download_state["status"] == "dry_run"

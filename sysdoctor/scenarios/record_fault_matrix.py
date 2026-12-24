@@ -36,7 +36,9 @@ def scenario_cmd(*args: str) -> list[str]:
     return [sys.executable, str(INJECT), "--workdir", WORKDIR, *args]
 
 
-def record_one(name: str, scenario_args: list[str], out_root: Path, settle: float, window: str) -> dict:
+def record_one(
+    name: str, scenario_args: list[str], out_root: Path, settle: float, window: str
+) -> dict:
     """录制一个场景；无论成功失败都清理注入现场。"""
     run(scenario_cmd("stop"), check=False)
     start = run(scenario_cmd("start", "--port", "18080", *scenario_args), check=False)
@@ -48,9 +50,13 @@ def record_one(name: str, scenario_args: list[str], out_root: Path, settle: floa
         time.sleep(settle)
         out = out_root / name
         out.mkdir(parents=True, exist_ok=True)
-        record = run(scenario_cmd("record", "--out", str(out), "--since", window), check=False)
+        record = run(
+            scenario_cmd("record", "--out", str(out), "--since", window), check=False
+        )
         if record.returncode != 0:
-            raise RuntimeError(f"{name} 录制失败：{(record.stderr or record.stdout)[-300:]}")
+            raise RuntimeError(
+                f"{name} 录制失败：{(record.stderr or record.stdout)[-300:]}"
+            )
         shutil.copy2(Path(WORKDIR) / "scenario.json", out / "scenario.json")
         meta = json.loads((out / "scenario.json").read_text(encoding="utf-8"))
         # manifest 是归档材料，写仓库相对路径；录制过程仍使用绝对路径，避免 cwd 歧义。
@@ -58,21 +64,34 @@ def record_one(name: str, scenario_args: list[str], out_root: Path, settle: floa
             display_out = str(out.relative_to(ROOT))
         except ValueError:
             display_out = str(out)
-        return {"name": name, "out": display_out, "pid": meta["pid"], "run_id": meta["run_id"]}
+        return {
+            "name": name,
+            "out": display_out,
+            "pid": meta["pid"],
+            "run_id": meta["run_id"],
+        }
     finally:
         run(scenario_cmd("stop"), check=False)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="录制 SysDoctor 多场景真实故障回放")
-    parser.add_argument("--out", default="runs/scenario-fixtures", help="fixture 输出根目录")
-    parser.add_argument("--settle", type=float, default=26.0, help="启动后等待日志/CPU/连接稳定的秒数")
+    parser.add_argument(
+        "--out", default="runs/scenario-fixtures", help="fixture 输出根目录"
+    )
+    parser.add_argument(
+        "--settle", type=float, default=26.0, help="启动后等待日志/CPU/连接稳定的秒数"
+    )
     parser.add_argument("--window", default="24s", help="录制 journal 的时间窗口")
-    parser.add_argument("--scenario", action="append", help="只录制指定场景，可重复传入")
+    parser.add_argument(
+        "--scenario", action="append", help="只录制指定场景，可重复传入"
+    )
     args = parser.parse_args()
 
     selected = set(args.scenario or [])
-    scenarios = [(name, cmd) for name, cmd in SCENARIOS if not selected or name in selected]
+    scenarios = [
+        (name, cmd) for name, cmd in SCENARIOS if not selected or name in selected
+    ]
     if not scenarios:
         raise SystemExit(f"没有匹配场景：{sorted(selected)}")
 
@@ -85,7 +104,11 @@ def main() -> int:
         print(f"{name}: pid={row['pid']} run={row['run_id']} -> {row['out']}")
 
     (out_root / "recording-manifest.json").write_text(
-        json.dumps({"settle": args.settle, "window": args.window, "scenarios": rows}, ensure_ascii=False, indent=2),
+        json.dumps(
+            {"settle": args.settle, "window": args.window, "scenarios": rows},
+            ensure_ascii=False,
+            indent=2,
+        ),
         encoding="utf-8",
     )
     return 0

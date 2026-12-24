@@ -6,9 +6,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sysdoctor_core.base import AnalystAgent, BaseAgent       # noqa: E402
-from sysdoctor_core.bus import Bus, Msg                      # noqa: E402
-from sysdoctor_core.schemas import Finding, Findings         # noqa: E402
+from sysdoctor_core.base import AnalystAgent, BaseAgent
+from sysdoctor_core.bus import Bus, Msg
+from sysdoctor_core.schemas import Finding, Findings
 
 
 class _EchoAgent(BaseAgent):
@@ -30,7 +30,10 @@ class _FakeAnalyst(AnalystAgent):
         self._findings = findings
 
     def collect(self, msg: Msg) -> dict:
-        return {"items": [{"id": "disk:/", "mount": "/", "use_pct": 3.1}], "anomalies": ["disk:/"]}
+        return {
+            "items": [{"id": "disk:/", "mount": "/", "use_pct": 3.1}],
+            "anomalies": ["disk:/"],
+        }
 
     def analyze(self, task: dict, data: dict) -> Findings:
         return self._findings
@@ -59,7 +62,11 @@ def test_board_is_written_before_reply(tmp_path):
 
     events = _read_trace(trace)
     board_at = next(i for i, e in enumerate(events) if e["ev"] == "board_put")
-    reply_at = next(i for i, e in enumerate(events) if e["ev"] == "msg" and e["kind"] == "task_reply")
+    reply_at = next(
+        i
+        for i, e in enumerate(events)
+        if e["ev"] == "msg" and e["kind"] == "task_reply"
+    )
     assert board_at < reply_at
 
 
@@ -91,7 +98,11 @@ def test_exception_becomes_failed_and_agent_survives(tmp_path):
 def test_fabricated_evidence_is_removed(tmp_path):
     findings = Findings(
         status="ok",
-        findings=[Finding(title="根分区快满", severity="high", evidence=["disk:/", "disk:/data"])],
+        findings=[
+            Finding(
+                title="根分区快满", severity="high", evidence=["disk:/", "disk:/data"]
+            )
+        ],
     )
     agent = _FakeAnalyst(Bus(str(tmp_path / "trace.jsonl")), findings)
     out = agent.handle(Msg("planner", "storage_analyst", "task", {"task_id": "t1"}))
@@ -102,7 +113,9 @@ def test_fabricated_evidence_is_removed(tmp_path):
 def test_all_evidence_fabricated_yields_ok_and_empty(tmp_path):
     findings = Findings(
         status="ok",
-        findings=[Finding(title="不存在的问题", severity="high", evidence=["disk:/data"])],
+        findings=[
+            Finding(title="不存在的问题", severity="high", evidence=["disk:/data"])
+        ],
     )
     agent = _FakeAnalyst(Bus(str(tmp_path / "trace.jsonl")), findings)
     out = agent.handle(Msg("planner", "storage_analyst", "task", {"task_id": "t1"}))
@@ -112,7 +125,9 @@ def test_all_evidence_fabricated_yields_ok_and_empty(tmp_path):
 
 def test_analyst_rejects_unknown_kind(tmp_path):
     agent = _FakeAnalyst(Bus(str(tmp_path / "trace.jsonl")), Findings(status="ok"))
-    out = agent.handle(Msg("diagnoser", "storage_analyst", "supplement", {"question": "还有吗"}))
+    out = agent.handle(
+        Msg("diagnoser", "storage_analyst", "supplement", {"question": "还有吗"})
+    )
     assert out["status"] == "failed"
     assert "不支持的消息类型" in out["need"]
 
@@ -129,7 +144,9 @@ def test_empty_probe_arguments_are_not_forwarded(monkeypatch):
 
     monkeypatch.setattr(client, "probe", fake_probe)
     agent = _FakeAnalyst(Bus(os.devnull), Findings(status="ok"))
-    out = AnalystAgent.collect(agent, Msg("diagnoser", "storage_analyst", "ask", {"target": "", "since": ""}))
+    out = AnalystAgent.collect(
+        agent, Msg("diagnoser", "storage_analyst", "ask", {"target": "", "since": ""})
+    )
     assert out == {"items": [], "anomalies": []}
     assert seen == {"sub": "disk", "kwargs": {}}
 

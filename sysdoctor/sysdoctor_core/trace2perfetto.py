@@ -52,7 +52,9 @@ def _task_owner(task: str, assigned_by_task: dict[str, str]) -> str:
     }.get(task, "dag")
 
 
-def trace_events_to_perfetto(events: Iterable[dict[str, Any]], *, title: str = "CoAgentOS") -> dict[str, Any]:
+def trace_events_to_perfetto(
+    events: Iterable[dict[str, Any]], *, title: str = "CoAgentOS"
+) -> dict[str, Any]:
     """Convert a SysDoctor event sequence into Chrome Trace Event Format (JSON-serializable dict).
 
     Emits:
@@ -64,7 +66,9 @@ def trace_events_to_perfetto(events: Iterable[dict[str, Any]], *, title: str = "
     """
     raw = [ev for ev in events if isinstance(ev, dict)]
     run_events = select_run(raw) if raw else []
-    timestamps = [float(ev["ts"]) for ev in run_events if isinstance(ev.get("ts"), (int, float))]
+    timestamps = [
+        float(ev["ts"]) for ev in run_events if isinstance(ev.get("ts"), (int, float))
+    ]
     origin_s = min(timestamps) if timestamps else 0.0
 
     # Assign stable integer thread IDs (tid) per agent lane so Perfetto stacks slices cleanly.
@@ -104,7 +108,11 @@ def trace_events_to_perfetto(events: Iterable[dict[str, Any]], *, title: str = "
             if start_ev is not None:
                 start_us = _to_us(float(start_ev.get("ts", ts_s)), origin_s)
                 dur_us = max(1, ts_us - start_us)
-                state = "skipped" if kind == "task_skip" else str(ev.get("state") or "unknown")
+                state = (
+                    "skipped"
+                    if kind == "task_skip"
+                    else str(ev.get("state") or "unknown")
+                )
                 trace_events.append(
                     {
                         "name": task_id,
@@ -208,13 +216,22 @@ def trace_events_to_perfetto(events: Iterable[dict[str, Any]], *, title: str = "
                         "pid": 1,
                         "tid": dst_tid,
                         "ts": ts_us,
-                        "args": {"frm": frm, "to": to, "kind": msg_kind, "reply_to": reply_to},
+                        "args": {
+                            "frm": frm,
+                            "to": to,
+                            "kind": msg_kind,
+                            "reply_to": reply_to,
+                        },
                     }
                 )
             continue
 
         if kind in ("context_packed", "guard_check"):
-            lane = role_of(ev.get("name") or ev.get("agent") or ("reviewer" if kind == "guard_check" else "analyst"))
+            lane = role_of(
+                ev.get("name")
+                or ev.get("agent")
+                or ("reviewer" if kind == "guard_check" else "analyst")
+            )
             tid = tid_for(lane)
             args = {k: v for k, v in ev.items() if k not in ("ts", "ev")}
             trace_events.append(
@@ -265,10 +282,16 @@ def trace_events_to_perfetto(events: Iterable[dict[str, Any]], *, title: str = "
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Convert SysDoctor JSONL trace to Perfetto/Chrome Trace JSON")
+    parser = argparse.ArgumentParser(
+        description="Convert SysDoctor JSONL trace to Perfetto/Chrome Trace JSON"
+    )
     parser.add_argument("trace", help="Input JSONL trace path")
-    parser.add_argument("-o", "--output", required=True, help="Output Perfetto JSON path")
-    parser.add_argument("--title", default="CoAgentOS", help="Process lane title shown in Perfetto")
+    parser.add_argument(
+        "-o", "--output", required=True, help="Output Perfetto JSON path"
+    )
+    parser.add_argument(
+        "--title", default="CoAgentOS", help="Process lane title shown in Perfetto"
+    )
     args = parser.parse_args(argv)
 
     events = load_trace(args.trace)

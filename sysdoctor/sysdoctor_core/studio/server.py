@@ -33,7 +33,9 @@ REPO_ROOT = SYSDOCTOR_ROOT.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 COAGENT_DIR = Path(os.environ.get("COAGENT_DIR") or (REPO_ROOT / ".coagent")).resolve()
-MODELS_DIR = Path(os.environ.get("COAGENT_MODELS_DIR") or (COAGENT_DIR / "models")).resolve()
+MODELS_DIR = Path(
+    os.environ.get("COAGENT_MODELS_DIR") or (COAGENT_DIR / "models")
+).resolve()
 STUDIO_RUNS_DIR = COAGENT_DIR / "runs"
 SESSIONS_DIR = COAGENT_DIR / "sessions"
 SANDBOX_DIR = COAGENT_DIR / "sandbox"
@@ -63,7 +65,10 @@ def set_bound_host(host: str) -> None:
     """记录实际监听地址，并在非回环无令牌绑定时输出显式安全告警。"""
     global _BOUND_HOST, _WARNED_NON_LOOPBACK
     _BOUND_HOST = (host or "127.0.0.1").strip()
-    if not is_loopback_host(_BOUND_HOST) and not os.environ.get("COAGENT_TOKEN", "").strip():
+    if (
+        not is_loopback_host(_BOUND_HOST)
+        and not os.environ.get("COAGENT_TOKEN", "").strip()
+    ):
         if not _WARNED_NON_LOOPBACK:
             _WARNED_NON_LOOPBACK = True
             LOGGER.warning(
@@ -75,7 +80,9 @@ def set_bound_host(host: str) -> None:
 def _atomic_write_text(path: Path, text: str, *, mode: int | None = None) -> None:
     """通过同目录唯一临时文件 + os.replace 原子落盘，并在 POSIX 上按需收紧权限。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
@@ -107,7 +114,9 @@ def _validate_http_url(raw: str, label: str = "URL") -> str:
         raise HTTPException(status_code=400, detail=f"{label} 包含非法空白或控制字符")
     parsed = urlsplit(url)
     if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
-        raise HTTPException(status_code=400, detail=f"{label} 仅支持合法的 http/https 地址")
+        raise HTTPException(
+            status_code=400, detail=f"{label} 仅支持合法的 http/https 地址"
+        )
     return url.rstrip("/")
 
 
@@ -122,7 +131,11 @@ def _url_origin(raw: str) -> tuple[str, str, int] | None:
         host = (parsed.hostname or "").lower()
         if scheme not in ("http", "https") or not host:
             return None
-        port = parsed.port if parsed.port is not None else (443 if scheme == "https" else 80)
+        port = (
+            parsed.port
+            if parsed.port is not None
+            else (443 if scheme == "https" else 80)
+        )
         return (scheme, host, port)
     except ValueError:
         return None
@@ -130,7 +143,9 @@ def _url_origin(raw: str) -> tuple[str, str, int] | None:
 
 def _reject_env_injection(val: Any, field_name: str) -> None:
     if isinstance(val, str) and any(ch in val for ch in ("\r", "\n", "\x00")):
-        raise HTTPException(status_code=400, detail=f"配置项 {field_name} 不允许包含换行或 NUL 字符")
+        raise HTTPException(
+            status_code=400, detail=f"配置项 {field_name} 不允许包含换行或 NUL 字符"
+        )
 
 
 def _validate_model_target_dir(raw: str) -> Path:
@@ -144,7 +159,9 @@ def _validate_model_target_dir(raw: str) -> Path:
     cand = Path(cleaned)
     resolved = (cand if cand.is_absolute() else (models_root / cand)).resolve()
     if not resolved.is_relative_to(models_root) or resolved == models_root:
-        raise HTTPException(status_code=400, detail=f"target_dir 必须位于模型目录 {models_root} 之内")
+        raise HTTPException(
+            status_code=400, detail=f"target_dir 必须位于模型目录 {models_root} 之内"
+        )
     return resolved
 
 
@@ -157,12 +174,15 @@ def _validate_run_id(run_id: str) -> Path:
         raise HTTPException(status_code=400, detail="非法 run_id")
     return target
 
+
 if str(SYSDOCTOR_ROOT) not in sys.path:
     sys.path.insert(0, str(SYSDOCTOR_ROOT))
 
-from eval.verify_correctness import audit, audit_health  # noqa: E402
-from sysdoctor_core import base, llm  # noqa: E402
-from sysdoctor_core.llm_probe import (  # noqa: E402
+from eval.verify_correctness import audit, audit_health
+from tools.sysprobe import client as probe_client
+
+from sysdoctor_core import llm
+from sysdoctor_core.llm_probe import (
     SKIP,
     ProbeResult,
     compare_latency,
@@ -171,8 +191,8 @@ from sysdoctor_core.llm_probe import (  # noqa: E402
     probe_llm_layer,
     probe_openai_endpoint,
 )
-from sysdoctor_core.orchestrator import run_sysdoctor  # noqa: E402
-from sysdoctor_core.schemas import (  # noqa: E402
+from sysdoctor_core.orchestrator import run_sysdoctor
+from sysdoctor_core.schemas import (
     CompactDiagnosis,
     CompactRootCause,
     Plan,
@@ -180,9 +200,10 @@ from sysdoctor_core.schemas import (  # noqa: E402
     SeverityReport,
     Subtask,
 )
-from sysdoctor_core.studio import diff_engine, sessions as session_mod  # noqa: E402
-from sysdoctor_core.trace2perfetto import trace_events_to_perfetto  # noqa: E402
-from sysdoctor_core.trace_eval import (  # noqa: E402
+from sysdoctor_core.studio import diff_engine
+from sysdoctor_core.studio import sessions as session_mod
+from sysdoctor_core.trace2perfetto import trace_events_to_perfetto
+from sysdoctor_core.trace_eval import (
     analyze_efficiency,
     analyze_trace,
     check_requirements,
@@ -190,7 +211,6 @@ from sysdoctor_core.trace_eval import (  # noqa: E402
     select_run,
     task_intervals,
 )
-from tools.sysprobe import client as probe_client  # noqa: E402
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -223,7 +243,12 @@ SCENARIO_CATALOG: dict[str, dict[str, Any]] = {
         "short": "组合故障",
         "question": "服务从昨晚开始很慢，偶尔 502，帮我查一下",
         "fixture": str(REPO_ROOT / "runs" / "live-fixture"),
-        "expect": ["proc:9005", "disk:/tmp/sysdoctor-composed-fault/mnt", "port:18080", "log:t1"],
+        "expect": [
+            "proc:9005",
+            "disk:/tmp/sysdoctor-composed-fault/mnt",
+            "port:18080",
+            "log:t1",
+        ],
         "health": False,
         "badge": "真实录制",
     },
@@ -286,7 +311,14 @@ class EventHub:
         self._logs: deque[dict[str, Any]] = deque(maxlen=maxlen)
         self._clients: list[queue.Queue] = []
 
-    def publish(self, channel: str, payload: dict[str, Any], *, level: str = "info", source: str = "system") -> dict[str, Any]:
+    def publish(
+        self,
+        channel: str,
+        payload: dict[str, Any],
+        *,
+        level: str = "info",
+        source: str = "system",
+    ) -> dict[str, Any]:
         entry = {
             "id": uuid.uuid4().hex[:10],
             "ts": time.time(),
@@ -305,11 +337,17 @@ class EventHub:
                 pass
         return entry
 
-    def recent(self, limit: int = 200, source: str = "", query: str = "") -> list[dict[str, Any]]:
+    def recent(
+        self, limit: int = 200, source: str = "", query: str = ""
+    ) -> list[dict[str, Any]]:
         with self._lock:
             items = list(self._logs)
         if source and source != "all":
-            items = [e for e in items if e.get("source") == source or e.get("channel") == source]
+            items = [
+                e
+                for e in items
+                if e.get("source") == source or e.get("channel") == source
+            ]
         if query:
             q = query.lower()
             items = [e for e in items if q in json.dumps(e, ensure_ascii=False).lower()]
@@ -339,7 +377,9 @@ _ARCHIVED_CACHE_VAL: dict[str, Any] | None = None
 
 def _get_cached_catalog() -> dict[str, Any]:
     """按 (path, mtime_ns) 缓存 model_catalog.json，避免每次请求重复读盘反序列化。"""
-    cat_path = Path(getattr(_dl_mod, "CATALOG_PATH", SCRIPTS_DIR / "model_catalog.json"))
+    cat_path = Path(
+        getattr(_dl_mod, "CATALOG_PATH", SCRIPTS_DIR / "model_catalog.json")
+    )
     try:
         mtime_ns = cat_path.stat().st_mtime_ns
     except OSError:
@@ -361,8 +401,12 @@ def _catalog_default_model() -> tuple[str, str]:
         models = cat.get("models") or []
         entry = next((m for m in models if m.get("id") == default_id), None)
         if entry is None:
-            entry = next((m for m in models if m.get("default")), None) or (models[0] if models else {})
-        return str(entry.get("id") or "qwen3-8b-awq"), str(entry.get("served_name") or "qwen3-8b")
+            entry = next((m for m in models if m.get("default")), None) or (
+                models[0] if models else {}
+            )
+        return str(entry.get("id") or "qwen3-8b-awq"), str(
+            entry.get("served_name") or "qwen3-8b"
+        )
     except Exception:
         return "qwen3-8b-awq", "qwen3-8b"
 
@@ -374,10 +418,18 @@ class StudioState:
         env_local = _setup_mod.load_env_local()
         _, default_served = _catalog_default_model()
         self.config: dict[str, Any] = {
-            "llm_model": os.environ.get("LLM_MODEL") or env_local.get("LLM_MODEL") or default_served,
-            "llm_base_url": os.environ.get("LLM_BASE_URL") or env_local.get("LLM_BASE_URL") or "http://127.0.0.1:8091/v1",
-            "llm_api_key": os.environ.get("LLM_API_KEY") or env_local.get("LLM_API_KEY") or "",
-            "kernel_url": os.environ.get("CEREBRUM_KERNEL_URL") or env_local.get("CEREBRUM_KERNEL_URL") or "http://127.0.0.1:8000",
+            "llm_model": os.environ.get("LLM_MODEL")
+            or env_local.get("LLM_MODEL")
+            or default_served,
+            "llm_base_url": os.environ.get("LLM_BASE_URL")
+            or env_local.get("LLM_BASE_URL")
+            or "http://127.0.0.1:8091/v1",
+            "llm_api_key": os.environ.get("LLM_API_KEY")
+            or env_local.get("LLM_API_KEY")
+            or "",
+            "kernel_url": os.environ.get("CEREBRUM_KERNEL_URL")
+            or env_local.get("CEREBRUM_KERNEL_URL")
+            or "http://127.0.0.1:8000",
             "max_parallel": min(8, max(1, int(os.environ.get("SD_MAX_PARALLEL", "4")))),
             "no_think": os.environ.get("SD_NO_THINK", "1") == "1",
             "strict_json": os.environ.get("SD_STRICT_JSON", "0") == "1",
@@ -403,7 +455,9 @@ class StudioState:
             cfg = dict(self.config)
         key = cfg.pop("llm_api_key", "")
         cfg["has_api_key"] = bool(key)
-        cfg["api_key_masked"] = (key[:4] + "…" + key[-3:]) if len(key) > 8 else ("***" if key else "")
+        cfg["api_key_masked"] = (
+            (key[:4] + "…" + key[-3:]) if len(key) > 8 else ("***" if key else "")
+        )
         return cfg
 
 
@@ -588,8 +642,16 @@ def _load_archived_benchmarks() -> dict[str, Any]:
     lb_serial_ms = (live_bench or {}).get("serial_mean_ms")
     lb_parallel_ms = (live_bench or {}).get("parallel_mean_ms")
     lb_speedup = (live_bench or {}).get("speedup")
-    serial_s = round(float(lb_serial_ms) / 1000.0, 2) if isinstance(lb_serial_ms, (int, float)) else None
-    parallel_s = round(float(lb_parallel_ms) / 1000.0, 2) if isinstance(lb_parallel_ms, (int, float)) else None
+    serial_s = (
+        round(float(lb_serial_ms) / 1000.0, 2)
+        if isinstance(lb_serial_ms, (int, float))
+        else None
+    )
+    parallel_s = (
+        round(float(lb_parallel_ms) / 1000.0, 2)
+        if isinstance(lb_parallel_ms, (int, float))
+        else None
+    )
     if isinstance(lb_speedup, (int, float)) and lb_speedup > 0:
         parallel_status = f"最优 · {float(lb_speedup):.2f}× 加速"
     elif serial_s and parallel_s and parallel_s > 0:
@@ -606,10 +668,34 @@ def _load_archived_benchmarks() -> dict[str, Any]:
         "guardrail_matrix": guardrail_matrix,
         "single_vs_multi": {
             "rows": [
-                {"name": "Single-Agent (Full)", "avg_s": None, "status": "Token 超限失败 (13,509 / 8,192 tokens)", "correct_pct": 0, "coverage_pct": 0},
-                {"name": "Single-Agent (Anomalies)", "avg_s": 6.49, "status": "漏检 log:t1", "correct_pct": 0, "coverage_pct": 75},
-                {"name": "Multi-Agent Serial", "avg_s": serial_s, "status": "正确完成" if serial_s is not None else "暂无归档数据", "correct_pct": 100 if serial_s is not None else 0, "coverage_pct": 100 if serial_s is not None else 0},
-                {"name": "Multi-Agent Parallel", "avg_s": parallel_s, "status": parallel_status, "correct_pct": 100 if parallel_s is not None else 0, "coverage_pct": 100 if parallel_s is not None else 0},
+                {
+                    "name": "Single-Agent (Full)",
+                    "avg_s": None,
+                    "status": "Token 超限失败 (13,509 / 8,192 tokens)",
+                    "correct_pct": 0,
+                    "coverage_pct": 0,
+                },
+                {
+                    "name": "Single-Agent (Anomalies)",
+                    "avg_s": 6.49,
+                    "status": "漏检 log:t1",
+                    "correct_pct": 0,
+                    "coverage_pct": 75,
+                },
+                {
+                    "name": "Multi-Agent Serial",
+                    "avg_s": serial_s,
+                    "status": "正确完成" if serial_s is not None else "暂无归档数据",
+                    "correct_pct": 100 if serial_s is not None else 0,
+                    "coverage_pct": 100 if serial_s is not None else 0,
+                },
+                {
+                    "name": "Multi-Agent Parallel",
+                    "avg_s": parallel_s,
+                    "status": parallel_status,
+                    "correct_pct": 100 if parallel_s is not None else 0,
+                    "coverage_pct": 100 if parallel_s is not None else 0,
+                },
             ],
         },
         "note": "归档 GPU 基准基于 Qwen3-8B-GPTQ-Int4（Tesla T4 16GB）实测；默认合规推荐已设为 Qwen3-8B-AWQ（≤8B），迁移至目标 GPU 后可一键重跑刷新。",
@@ -620,13 +706,23 @@ def _load_archived_benchmarks() -> dict[str, Any]:
     return result
 
 
-def _enrich_diffs(board: dict, question: str, scenario: str, include_aios_cfg: bool = False) -> list[dict[str, Any]]:
+def _enrich_diffs(
+    board: dict, question: str, scenario: str, include_aios_cfg: bool = False
+) -> list[dict[str, Any]]:
     """生成带证据溯源的建议补丁；检测到 demo-svc CLOSE_WAIT 泄露时附带代码修复 Diff。"""
-    diffs = diff_engine.generate_remediation_diffs(board, question, scenario=scenario, config=STATE.public_config())
+    diffs = diff_engine.generate_remediation_diffs(
+        board, question, scenario=scenario, config=STATE.public_config()
+    )
     net_findings = (board.get("t_network") or {}).get("findings") or []
     res_findings = (board.get("t_resource") or {}).get("findings") or []
-    has_close_wait = any("close_wait" in str(f.get("detail", "")).lower() for f in net_findings)
-    has_demo_svc = any("demo-svc" in str(f.get("detail", "")).lower() or "demo-svc" in str(f.get("title", "")).lower() for f in (net_findings + res_findings))
+    has_close_wait = any(
+        "close_wait" in str(f.get("detail", "")).lower() for f in net_findings
+    )
+    has_demo_svc = any(
+        "demo-svc" in str(f.get("detail", "")).lower()
+        or "demo-svc" in str(f.get("title", "")).lower()
+        for f in (net_findings + res_findings)
+    )
 
     if has_close_wait and has_demo_svc:
         before_code = (
@@ -677,7 +773,9 @@ def _enrich_diffs(board: dict, question: str, scenario: str, include_aios_cfg: b
         cfg_path = REPO_ROOT / "config" / "aios.config.yaml"
         if cfg_path.exists():
             before_cfg = cfg_path.read_text(encoding="utf-8")
-            after_cfg = before_cfg.replace("max_workers: 8", "max_workers: 4  # 匹配 4 路并行 Analyst 波次峰值")
+            after_cfg = before_cfg.replace(
+                "max_workers: 8", "max_workers: 4  # 匹配 4 路并行 Analyst 波次峰值"
+            )
             if after_cfg != before_cfg:
                 diffs.append(
                     diff_engine.build_unified_diff(
@@ -736,23 +834,54 @@ def _make_replay_mock_fn(fixture_dir: Path, delay_ms: int, bus_emit):
             simulated=True,
         )
         if delay_ms > 0:
-            jitter = {"resource_analyst": 1.08, "storage_analyst": 0.92, "network_analyst": 0.98, "log_analyst": 1.02}.get(agent, 0.7)
+            jitter = {
+                "resource_analyst": 1.08,
+                "storage_analyst": 0.92,
+                "network_analyst": 0.98,
+                "log_analyst": 1.02,
+            }.get(agent, 0.7)
             time.sleep((delay_ms * jitter) / 1000.0)
 
         if model_cls is Plan:
             out = Plan(
                 subtasks=[
-                    Subtask(id="t_resource", capability="cpu_mem", focus="排查高 CPU / 内存 / 重启异常进程", depends_on=[]),
-                    Subtask(id="t_disk", capability="disk", focus="排查高占用挂载点与 inode 压力", depends_on=[]),
-                    Subtask(id="t_network", capability="network", focus="排查异常端口与 CLOSE_WAIT 积压", depends_on=[]),
-                    Subtask(id="t_log", capability="log", focus="排查近期高频错误日志模板", depends_on=[]),
+                    Subtask(
+                        id="t_resource",
+                        capability="cpu_mem",
+                        focus="排查高 CPU / 内存 / 重启异常进程",
+                        depends_on=[],
+                    ),
+                    Subtask(
+                        id="t_disk",
+                        capability="disk",
+                        focus="排查高占用挂载点与 inode 压力",
+                        depends_on=[],
+                    ),
+                    Subtask(
+                        id="t_network",
+                        capability="network",
+                        focus="排查异常端口与 CLOSE_WAIT 积压",
+                        depends_on=[],
+                    ),
+                    Subtask(
+                        id="t_log",
+                        capability="log",
+                        focus="排查近期高频错误日志模板",
+                        depends_on=[],
+                    ),
                 ]
             )
         elif model_cls is SeverityReport:
             out = SeverityReport(severities=["high"] * counts.get(agent, 0))
         elif model_cls is CompactDiagnosis:
             out = CompactDiagnosis(
-                rc=[CompactRootCause(s="", f=["t_resource#0", "t_disk#0", "t_network#0", "t_log#0"], c=0.85)]
+                rc=[
+                    CompactRootCause(
+                        s="",
+                        f=["t_resource#0", "t_disk#0", "t_network#0", "t_log#0"],
+                        c=0.85,
+                    )
+                ]
             )
         elif model_cls is Review:
             out = Review(verdict="approve", issues=[])
@@ -760,7 +889,9 @@ def _make_replay_mock_fn(fixture_dir: Path, delay_ms: int, bus_emit):
             raise TypeError(f"回放模拟不支持 schema: {model_cls!r}")
 
         elapsed_ms = (time.perf_counter() - started) * 1000.0
-        comp_est = llm._estimate_tokens(json.dumps(out.model_dump(by_alias=True), ensure_ascii=False))
+        comp_est = llm._estimate_tokens(
+            json.dumps(out.model_dump(by_alias=True), ensure_ascii=False)
+        )
         bus_emit(
             "llm_call_end",
             agent=agent,
@@ -824,7 +955,11 @@ def _run_once_internal(
             src = (
                 "llm"
                 if ev.get("ev", "").startswith("llm_")
-                else ("probe" if ev.get("ev") in ("probe_done", "guard_check", "probe_cache_hit") else "bus")
+                else (
+                    "probe"
+                    if ev.get("ev") in ("probe_done", "guard_check", "probe_cache_hit")
+                    else "bus"
+                )
             )
             HUB.publish("trace", ev_copy, source=src)
 
@@ -834,7 +969,11 @@ def _run_once_internal(
     with STATE.lock:
         cfg_snapshot = dict(STATE.config)
 
-    fake_fn = _make_replay_mock_fn(fixture_dir, req.sim_delay_ms, emit_mock_llm) if is_mock_mode else None
+    fake_fn = (
+        _make_replay_mock_fn(fixture_dir, req.sim_delay_ms, emit_mock_llm)
+        if is_mock_mode
+        else None
+    )
     llm_cfg = (
         None
         if is_mock_mode
@@ -870,12 +1009,18 @@ def _run_once_internal(
             lock_ctx.release()
 
     events = load_trace(str(trace_path))
-    reqs = [r.__dict__ for r in check_requirements(events, min_parallel=min(4, max_parallel))]
+    reqs = [
+        r.__dict__
+        for r in check_requirements(events, min_parallel=min(4, max_parallel))
+    ]
     board = _read_json(Path(res["board_path"])) or {}
     if scenario.get("health"):
         checks = [{"ok": ok, "text": txt} for ok, txt in audit_health(board)]
     else:
-        checks = [{"ok": ok, "text": txt} for ok, txt in audit(board, set(scenario.get("expect") or []))]
+        checks = [
+            {"ok": ok, "text": txt}
+            for ok, txt in audit(board, set(scenario.get("expect") or []))
+        ]
 
     return {
         "tag": tag,
@@ -897,7 +1042,12 @@ def _run_once_internal(
     }
 
 
-def _format_diagnosis_prose(primary: dict[str, Any], diffs: list[dict[str, Any]], eff: dict[str, Any] | None, simulated: bool) -> str:
+def _format_diagnosis_prose(
+    primary: dict[str, Any],
+    diffs: list[dict[str, Any]],
+    eff: dict[str, Any] | None,
+    simulated: bool,
+) -> str:
     board = primary.get("board") or {}
     diag = board.get("t_diag") or {}
     causes = diag.get("root_causes") or []
@@ -910,15 +1060,23 @@ def _format_diagnosis_prose(primary: dict[str, Any], diffs: list[dict[str, Any]]
     if diag.get("healthy") and not causes:
         lines.append("### 巡检结论：主机状态健康")
         lines.append("")
-        lines.append("四个领域（资源 / 磁盘 / 网络 / 日志）均未发现超出阈值的异常项。系统未编造根因或修复补丁。")
+        lines.append(
+            "四个领域（资源 / 磁盘 / 网络 / 日志）均未发现超出阈值的异常项。系统未编造根因或修复补丁。"
+        )
     elif causes:
-        lines.append(f"### 诊断结论：{primary.get('report_summary') or causes[0].get('summary', '已定位根因')}")
+        lines.append(
+            f"### 诊断结论：{primary.get('report_summary') or causes[0].get('summary', '已定位根因')}"
+        )
         lines.append("")
-        lines.append(f"已完成 **8 类智能体协作诊断**（峰值并发 **{peak}**，耗时 **{dur_ms:.0f} ms**{' · 回放模拟' if simulated else ''}）：")
+        lines.append(
+            f"已完成 **8 类智能体协作诊断**（峰值并发 **{peak}**，耗时 **{dur_ms:.0f} ms**{' · 回放模拟' if simulated else ''}）："
+        )
         lines.append("")
         for rc in causes:
             refs = "、".join(f"`{r}`" for r in (rc.get("findings") or []))
-            lines.append(f"- **{rc.get('id', 'rc')}**（置信度 `{rc.get('confidence', 0):.2f}`）：{rc.get('summary', '')}  \n  支撑发现：{refs}")
+            lines.append(
+                f"- **{rc.get('id', 'rc')}**（置信度 `{rc.get('confidence', 0):.2f}`）：{rc.get('summary', '')}  \n  支撑发现：{refs}"
+            )
     else:
         lines.append(f"### 诊断状态：{primary.get('status')}")
         if primary.get("error"):
@@ -936,7 +1094,9 @@ def _format_diagnosis_prose(primary: dict[str, Any], diffs: list[dict[str, Any]]
         lines.append("**建议核对命令（只读展示，尚未执行）：**")
         for act in actions[:5]:
             risk = act.get("risk", "unverified")
-            lines.append(f"- `{act.get('cmd', '')}` — {act.get('purpose', '')}（风险：`{risk}`）")
+            lines.append(
+                f"- `{act.get('cmd', '')}` — {act.get('purpose', '')}（风险：`{risk}`）"
+            )
 
     if eff:
         lines.append("")
@@ -948,7 +1108,9 @@ def _format_diagnosis_prose(primary: dict[str, Any], diffs: list[dict[str, Any]]
 
     if diffs:
         lines.append("")
-        lines.append(f"已基于探针证据生成 **{len(diffs)} 个建议变更补丁**（仅预览，未修改宿主机；可点击下方变更卡片查看 Diff 或写入沙盒 `.coagent/sandbox/`）。")
+        lines.append(
+            f"已基于探针证据生成 **{len(diffs)} 个建议变更补丁**（仅预览，未修改宿主机；可点击下方变更卡片查看 Diff 或写入沙盒 `.coagent/sandbox/`）。"
+        )
 
     return "\n".join(lines)
 
@@ -1004,7 +1166,9 @@ def _trace_event_to_step(ev: dict[str, Any]) -> dict[str, Any] | None:
             "title": f"推理 {ev.get('schema', '')} · in {ev.get('prompt_tokens_est', 0)} / out {ev.get('completion_tokens_est', 0)} tok · {ev.get('tps_est', 0)} tok/s",
             "status": "done" if ev.get("ok") else "failed",
             "latency_ms": ev.get("latency_ms"),
-            "detail": json.dumps(ev.get("parsed"), ensure_ascii=False) if ev.get("parsed") is not None else (ev.get("error") or ""),
+            "detail": json.dumps(ev.get("parsed"), ensure_ascii=False)
+            if ev.get("parsed") is not None
+            else (ev.get("error") or ""),
             "think": ev.get("think_preview", ""),
             "data": ev,
             "simulated": bool(ev.get("simulated")),
@@ -1030,7 +1194,9 @@ def _trace_event_to_step(ev: dict[str, Any]) -> dict[str, Any] | None:
             "agent": "reviewer",
             "kind": "guard",
             "title": f"安全守卫 [{label}] `{ev.get('cmd', '')}`",
-            "status": "done" if lvl == "safe" else ("failed" if lvl == "deny" else "warn"),
+            "status": "done"
+            if lvl == "safe"
+            else ("failed" if lvl == "deny" else "warn"),
             "latency_ms": 0,
             "detail": ev.get("reason", ""),
             "think": "",
@@ -1062,10 +1228,14 @@ _HF_REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 def _normalize_hf_repo(repo_id: str) -> str:
     repo = (repo_id or "").strip()
     if not _HF_REPO_RE.match(repo):
-        raise HTTPException(status_code=400, detail="非法 Hugging Face 仓库名，仅允许 org/name")
+        raise HTTPException(
+            status_code=400, detail="非法 Hugging Face 仓库名，仅允许 org/name"
+        )
     org, name = repo.split("/", 1)
     if org in (".", "..") or name in (".", "..") or ".." in org or ".." in name:
-        raise HTTPException(status_code=400, detail="非法 Hugging Face 仓库名（含路径遍历片段）")
+        raise HTTPException(
+            status_code=400, detail="非法 Hugging Face 仓库名（含路径遍历片段）"
+        )
     return repo
 
 
@@ -1074,7 +1244,9 @@ def _local_vram_gb() -> float:
         gpu = _check_env._check_gpu()
         gpus = gpu.get("gpus") or []
         if gpus:
-            return round(max(float(g.get("memory_total_mb") or 0) for g in gpus) / 1024.0, 2)
+            return round(
+                max(float(g.get("memory_total_mb") or 0) for g in gpus) / 1024.0, 2
+            )
     except Exception:
         pass
     return 0.0
@@ -1092,15 +1264,31 @@ def _build_engine_command(
 ) -> tuple[str, str]:
     """根据后端 (vllm/ollama/llamacpp) 与 KV 精度生成启动命令，返回 (engine, command)。"""
     eff_backend = backend if backend in ("vllm", "ollama", "llamacpp") else "vllm"
-    eff_kv = kv_cache if kv_cache in ("auto", "fp8", "q8_0") else str(preset.get("kv_cache_dtype") or "auto")
+    eff_kv = (
+        kv_cache
+        if kv_cache in ("auto", "fp8", "q8_0")
+        else str(preset.get("kv_cache_dtype") or "auto")
+    )
     ctx_len = int(preset.get("max_model_len") or 4096)
-    local_dir = f".coagent/models/{_dl_mod.slugify_repo(repo)}" if repo else f".coagent/models/{served}"
+    local_dir = (
+        f".coagent/models/{_dl_mod.slugify_repo(repo)}"
+        if repo
+        else f".coagent/models/{served}"
+    )
 
     if eff_backend == "ollama":
-        ollama_tag = served.replace("qwen3-8b", "qwen3:8b").replace("qwen3-4b", "qwen3:4b").replace("qwen3-1.7b", "qwen3:1.7b")
+        ollama_tag = (
+            served.replace("qwen3-8b", "qwen3:8b")
+            .replace("qwen3-4b", "qwen3:4b")
+            .replace("qwen3-1.7b", "qwen3:1.7b")
+        )
         if ":" not in ollama_tag:
             ollama_tag = served
-        kv_env = f"OLLAMA_KV_CACHE_TYPE={eff_kv} " if eff_kv in ("q8_0", "f16") else "OLLAMA_KV_CACHE_TYPE=q8_0 "
+        kv_env = (
+            f"OLLAMA_KV_CACHE_TYPE={eff_kv} "
+            if eff_kv in ("q8_0", "f16")
+            else "OLLAMA_KV_CACHE_TYPE=q8_0 "
+        )
         cmd = (
             f"{kv_env}OLLAMA_FLASH_ATTENTION=1 OLLAMA_NUM_PARALLEL=2 ollama serve &\n"
             f"ollama pull {ollama_tag}\n"
@@ -1131,7 +1319,12 @@ def _build_engine_command(
         extra.append("--kv-cache-dtype fp8")
     env_raw = str(preset.get("env") or "").strip()
     env_prefix = f"{env_raw} " if env_raw else ""
-    flags = [f for f in raw_flags if not str(f).startswith("--dtype") and not str(f).startswith("--kv-cache-dtype")]
+    flags = [
+        f
+        for f in raw_flags
+        if not str(f).startswith("--dtype")
+        and not str(f).startswith("--kv-cache-dtype")
+    ]
     cmd = (
         f"{env_prefix}vllm serve {local_dir} \\\n"
         f"  --served-model-name {served} \\\n"
@@ -1155,7 +1348,10 @@ def _build_vllm_command(
     default_id = str(catalog_obj.get("default_model_id") or "")
     entry = next((m for m in catalog if m.get("id") == model_id), None)
     if entry is None:
-        entry = next((m for m in catalog if m.get("id") == default_id), catalog[0] if catalog else {})
+        entry = next(
+            (m for m in catalog if m.get("id") == default_id),
+            catalog[0] if catalog else {},
+        )
 
     eff_source = source if source in _VALID_DL_SOURCES else "modelscope"
     served = entry.get("served_name") or "qwen3-8b"
@@ -1166,30 +1362,54 @@ def _build_vllm_command(
     if eff_source == "modelscope":
         if ms_repo:
             repo = ms_repo
-            raw_flags = entry.get("ms_flags") if entry.get("ms_flags") is not None else (entry.get("vllm_flags") or [])
+            raw_flags = (
+                entry.get("ms_flags")
+                if entry.get("ms_flags") is not None
+                else (entry.get("vllm_flags") or [])
+            )
         else:
             repo = hf_repo
             actual_source = "huggingface"
-            raw_flags = entry.get("hf_flags") if entry.get("hf_flags") is not None else (entry.get("vllm_flags") or [])
+            raw_flags = (
+                entry.get("hf_flags")
+                if entry.get("hf_flags") is not None
+                else (entry.get("vllm_flags") or [])
+            )
             if repo:
-                source_warning = "该模型在 ModelScope 暂无镜像，已改用 Hugging Face 权重目录与参数"
+                source_warning = (
+                    "该模型在 ModelScope 暂无镜像，已改用 Hugging Face 权重目录与参数"
+                )
     else:
         if hf_repo:
             repo = hf_repo
-            raw_flags = entry.get("hf_flags") if entry.get("hf_flags") is not None else (entry.get("vllm_flags") or [])
+            raw_flags = (
+                entry.get("hf_flags")
+                if entry.get("hf_flags") is not None
+                else (entry.get("vllm_flags") or [])
+            )
         else:
             repo = ms_repo
             actual_source = "modelscope"
-            raw_flags = entry.get("ms_flags") if entry.get("ms_flags") is not None else (entry.get("vllm_flags") or [])
+            raw_flags = (
+                entry.get("ms_flags")
+                if entry.get("ms_flags") is not None
+                else (entry.get("vllm_flags") or [])
+            )
             if repo:
-                source_warning = "该模型在 Hugging Face 暂无仓库，已改用 ModelScope 权重目录与参数"
+                source_warning = (
+                    "该模型在 Hugging Face 暂无仓库，已改用 ModelScope 权重目录与参数"
+                )
 
     gpu_presets = catalog_obj.get("gpu_presets") or []
     gpu_key = (gpu or "t4").strip().lower()
-    preset = next((p for p in gpu_presets if str(p.get("id") or "").lower() == gpu_key), None)
+    preset = next(
+        (p for p in gpu_presets if str(p.get("id") or "").lower() == gpu_key), None
+    )
     if preset is None:
         # 回退至默认 T4 预设（或目录中的第一个预设），保证未知 gpu id 不崩溃。
-        preset = next((p for p in gpu_presets if str(p.get("id") or "").lower() == "t4"), None)
+        preset = next(
+            (p for p in gpu_presets if str(p.get("id") or "").lower() == "t4"), None
+        )
     if preset is None:
         preset = {
             "id": gpu_key,
@@ -1211,7 +1431,11 @@ def _build_vllm_command(
     if eff_backend not in ("vllm", "ollama", "llamacpp"):
         eff_backend = "vllm"
 
-    eff_kv = kv_cache.strip().lower() if isinstance(kv_cache, str) and kv_cache.strip().lower() in _VALID_KV_DTYPES else "auto"
+    eff_kv = (
+        kv_cache.strip().lower()
+        if isinstance(kv_cache, str) and kv_cache.strip().lower() in _VALID_KV_DTYPES
+        else "auto"
+    )
     if eff_kv == "auto":
         eff_kv = str(preset.get("kv_cache_dtype") or "auto")
 
@@ -1276,7 +1500,11 @@ async def _bearer_auth_middleware(request: Request, call_next):
         if expected:
             auth = request.headers.get("authorization") or ""
             scheme, _, token = auth.partition(" ")
-            if scheme.lower() != "bearer" or not token or not hmac.compare_digest(token.strip(), expected):
+            if (
+                scheme.lower() != "bearer"
+                or not token
+                or not hmac.compare_digest(token.strip(), expected)
+            ):
                 return JSONResponse(
                     status_code=401,
                     content={"detail": "缺少或无效的 Authorization: Bearer 令牌"},
@@ -1331,7 +1559,9 @@ _CONTEXT_CACHE_LOCK = threading.Lock()
 _CONTEXT_CACHE: dict[tuple[str, int], dict[str, Any] | None] = {}
 
 
-def _extract_context_metrics_from_events(events: list[dict[str, Any]], *, run_id: str = "", source: str = "") -> dict[str, Any] | None:
+def _extract_context_metrics_from_events(
+    events: list[dict[str, Any]], *, run_id: str = "", source: str = ""
+) -> dict[str, Any] | None:
     """从 trace 事件中提取上下文压缩与真实 KV 缓存命中指标（不伪造缺失的真实 token 数）。"""
     if not events:
         return None
@@ -1379,23 +1609,51 @@ def _extract_context_metrics_from_events(events: list[dict[str, Any]], *, run_id
         else None
     )
     if isinstance(ctx_stats, dict):
-        saved_pct = ctx_stats.get("saved_pct") if ctx_stats.get("saved_pct") is not None else ctx_stats.get("context_saved_pct")
+        saved_pct = (
+            ctx_stats.get("saved_pct")
+            if ctx_stats.get("saved_pct") is not None
+            else ctx_stats.get("context_saved_pct")
+        )
         kv_hit = ctx_stats.get("kv_cache_hit_ratio")
-        p_real = ctx_stats.get("prompt_tokens_real_total") if has_real_prompt or ctx_stats.get("prompt_tokens_real_total") is not None else None
-        c_real = ctx_stats.get("cached_tokens_total") if has_real_cached or ctx_stats.get("cached_tokens_total") is not None else None
+        p_real = (
+            ctx_stats.get("prompt_tokens_real_total")
+            if has_real_prompt or ctx_stats.get("prompt_tokens_real_total") is not None
+            else None
+        )
+        c_real = (
+            ctx_stats.get("cached_tokens_total")
+            if has_real_cached or ctx_stats.get("cached_tokens_total") is not None
+            else None
+        )
         return {
             "run_id": run_id,
             "source": source,
-            "context_saved_pct": round(float(saved_pct), 1) if isinstance(saved_pct, (int, float)) else None,
-            "kv_cache_hit_ratio": round(float(kv_hit), 4) if isinstance(kv_hit, (int, float)) else None,
-            "prompt_tokens_real_total": int(p_real) if isinstance(p_real, (int, float)) else None,
-            "prompt_tokens_est_total": int(ctx_stats.get("prompt_tokens_est_total", prompt_est_total)),
-            "cached_tokens_total": int(c_real) if isinstance(c_real, (int, float)) else None,
-            "unique_prefix_hashes": int(ctx_stats.get("unique_prefix_hashes", len(prefix_hashes))),
+            "context_saved_pct": round(float(saved_pct), 1)
+            if isinstance(saved_pct, (int, float))
+            else None,
+            "kv_cache_hit_ratio": round(float(kv_hit), 4)
+            if isinstance(kv_hit, (int, float))
+            else None,
+            "prompt_tokens_real_total": int(p_real)
+            if isinstance(p_real, (int, float))
+            else None,
+            "prompt_tokens_est_total": int(
+                ctx_stats.get("prompt_tokens_est_total", prompt_est_total)
+            ),
+            "cached_tokens_total": int(c_real)
+            if isinstance(c_real, (int, float))
+            else None,
+            "unique_prefix_hashes": int(
+                ctx_stats.get("unique_prefix_hashes", len(prefix_hashes))
+            ),
             "llm_calls": int(ctx_stats.get("llm_calls", llm_calls)),
         }
 
-    saved_pct = round(max(0.0, (packed_raw - packed_out) / packed_raw * 100.0), 1) if packed_raw > 0 else None
+    saved_pct = (
+        round(max(0.0, (packed_raw - packed_out) / packed_raw * 100.0), 1)
+        if packed_raw > 0
+        else None
+    )
     kv_hit_ratio = (
         round(cached_total / prompt_real_total, 4)
         if (has_real_cached and has_real_prompt and prompt_real_total > 0)
@@ -1416,7 +1674,13 @@ def _extract_context_metrics_from_events(events: list[dict[str, Any]], *, run_id
 
 def _find_run_trace_path(run_dir: Path) -> Path | None:
     """在运行目录中按优先级定位主 JSONL trace 文件。"""
-    for name in ("parallel.jsonl", "parallel1.jsonl", "serial.jsonl", "serial1.jsonl", "serial_cmp.jsonl"):
+    for name in (
+        "parallel.jsonl",
+        "parallel1.jsonl",
+        "serial.jsonl",
+        "serial1.jsonl",
+        "serial_cmp.jsonl",
+    ):
         cand = run_dir / name
         if cand.is_file():
             return cand
@@ -1437,8 +1701,14 @@ def _get_latest_context_metrics() -> dict[str, Any] | None:
                 candidates.append((rid, "studio", tp))
 
     for label, path in (
-        ("sysdoctor-live-direct", REPO_ROOT / "runs" / "sysdoctor-live-direct" / "parallel1.jsonl"),
-        ("sysdoctor-live-bench", REPO_ROOT / "runs" / "sysdoctor-live-bench" / "parallel1.jsonl"),
+        (
+            "sysdoctor-live-direct",
+            REPO_ROOT / "runs" / "sysdoctor-live-direct" / "parallel1.jsonl",
+        ),
+        (
+            "sysdoctor-live-bench",
+            REPO_ROOT / "runs" / "sysdoctor-live-bench" / "parallel1.jsonl",
+        ),
     ):
         if path.is_file():
             candidates.append((label, "archived", path))
@@ -1454,7 +1724,9 @@ def _get_latest_context_metrics() -> dict[str, Any] | None:
                 return _CONTEXT_CACHE[cache_key]
         try:
             events = load_trace(str(path))
-            metrics = _extract_context_metrics_from_events(events, run_id=run_id, source=source)
+            metrics = _extract_context_metrics_from_events(
+                events, run_id=run_id, source=source
+            )
         except Exception:
             metrics = None
         with _CONTEXT_CACHE_LOCK:
@@ -1482,7 +1754,9 @@ def api_overview():
             {
                 "run_id": STATE.last_run["run_id"],
                 "mode": STATE.last_run["mode"],
-                "probe_mode": STATE.last_run.get("probe_mode", "replay" if STATE.last_run["simulated"] else "live"),
+                "probe_mode": STATE.last_run.get(
+                    "probe_mode", "replay" if STATE.last_run["simulated"] else "live"
+                ),
                 "probe_warning": STATE.last_run.get("probe_warning", ""),
                 "scenario": STATE.last_run["scenario"],
                 "simulated": STATE.last_run["simulated"],
@@ -1500,6 +1774,7 @@ def api_overview():
 
 
 # ── Multi-turn Codex Cloud Sessions ──────────────────────────────────────────
+
 
 @app.get("/api/sessions")
 def api_list_sessions():
@@ -1587,7 +1862,9 @@ def api_apply_patch(session_id: str, req: ApplyPatchRequest):
     target["applied"] = True
     target["applied_at"] = applied["applied_at"]
     STORE.update_session(session_id, latest_diffs=diffs)
-    HUB.publish("log", {"message": f"已将补丁安全写入沙盒：{applied['path']}"}, source="system")
+    HUB.publish(
+        "log", {"message": f"已将补丁安全写入沙盒：{applied['path']}"}, source="system"
+    )
     return {"ok": True, **applied, "diffs": diffs}
 
 
@@ -1600,7 +1877,9 @@ def api_verify_sandbox(session_id: str):
     result = diff_engine.verify_sandbox(SANDBOX_DIR)
     HUB.publish(
         "log",
-        {"message": f"沙盒静态校验完成：PASS={result['passed']} FAIL={result['failed']} SKIP={result['skipped']}"},
+        {
+            "message": f"沙盒静态校验完成：PASS={result['passed']} FAIL={result['failed']} SKIP={result['skipped']}"
+        },
         source="system",
         level="info" if result["ok"] else "warn",
     )
@@ -1608,7 +1887,9 @@ def api_verify_sandbox(session_id: str):
 
 
 @app.post("/api/sessions/{session_id}/rollback")
-def api_rollback_sandbox(session_id: str, req: RollbackRequest | None = Body(default=None)):
+def api_rollback_sandbox(
+    session_id: str, req: RollbackRequest | None = Body(default=None)
+):
     """SagaLLM 一键原子回滚：恢复沙盒写前快照或删除新建补丁文件。"""
     sess = STORE.get_session(session_id)
     if sess is None:
@@ -1627,7 +1908,9 @@ def api_rollback_sandbox(session_id: str, req: RollbackRequest | None = Body(def
 
     HUB.publish(
         "log",
-        {"message": f"沙盒回滚完成：恢复 {len(result['restored'])} 项，删除 {len(result['deleted'])} 项"},
+        {
+            "message": f"沙盒回滚完成：恢复 {len(result['restored'])} 项，删除 {len(result['deleted'])} 项"
+        },
         source="system",
         level="info" if result["ok"] else "error",
     )
@@ -1659,12 +1942,25 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
 
     user_msg = STORE.append_message(
         session_id,
-        {"role": "user", "kind": intent, "content": text, "simulated": mode == "replay_mock"},
+        {
+            "role": "user",
+            "kind": intent,
+            "content": text,
+            "simulated": mode == "replay_mock",
+        },
     )
     if len(sess.get("messages") or []) == 0 or sess.get("title") == "新诊断会话":
-        STORE.update_session(session_id, title=text[:28], scenario=scenario_id, mode=mode, status="running")
+        STORE.update_session(
+            session_id,
+            title=text[:28],
+            scenario=scenario_id,
+            mode=mode,
+            status="running",
+        )
     else:
-        STORE.update_session(session_id, scenario=scenario_id, mode=mode, status="running")
+        STORE.update_session(
+            session_id, scenario=scenario_id, mode=mode, status="running"
+        )
 
     cancel_event = threading.Event()
     with STATE.lock:
@@ -1676,7 +1972,12 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
     q_out: queue.Queue = queue.Queue()
     SENTINEL = object()
 
-    def push(ev_type: str, payload: dict[str, Any], *, simulated: bool = (mode == "replay_mock")) -> None:
+    def push(
+        ev_type: str,
+        payload: dict[str, Any],
+        *,
+        simulated: bool = (mode == "replay_mock"),
+    ) -> None:
         frame = {
             "id": uuid.uuid4().hex[:10],
             "ts": time.time(),
@@ -1688,7 +1989,13 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
         }
         q_out.put(frame)
 
-    def _finish_cancelled(assistant_msg_id: str, steps_acc: list[dict[str, Any]], thinks_acc: list[str], started: float, effective_sim: bool) -> None:
+    def _finish_cancelled(
+        assistant_msg_id: str,
+        steps_acc: list[dict[str, Any]],
+        thinks_acc: list[str],
+        started: float,
+        effective_sim: bool,
+    ) -> None:
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         err_msg = STORE.append_message(
             session_id,
@@ -1705,7 +2012,16 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
         )
         STORE.update_session(session_id, status="idle")
         push("assistant_msg", {"message": err_msg}, simulated=effective_sim)
-        push("turn_done", {"status": "cancelled", "ok": False, "cancelled": True, "duration_ms": round(elapsed_ms, 1)}, simulated=effective_sim)
+        push(
+            "turn_done",
+            {
+                "status": "cancelled",
+                "ok": False,
+                "cancelled": True,
+                "duration_ms": round(elapsed_ms, 1),
+            },
+            simulated=effective_sim,
+        )
 
     def worker() -> None:
         started = time.perf_counter()
@@ -1718,10 +2034,21 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
             with STATE.lock:
                 cfg_snapshot = dict(STATE.config)
             push("user_msg", {"message": user_msg}, simulated=effective_sim)
-            push("assistant_start", {"id": assistant_msg_id, "intent": intent, "scenario": scenario_id, "mode": mode}, simulated=effective_sim)
+            push(
+                "assistant_start",
+                {
+                    "id": assistant_msg_id,
+                    "intent": intent,
+                    "scenario": scenario_id,
+                    "mode": mode,
+                },
+                simulated=effective_sim,
+            )
 
             if cancel_event.is_set():
-                _finish_cancelled(assistant_msg_id, steps_acc, thinks_acc, started, effective_sim)
+                _finish_cancelled(
+                    assistant_msg_id, steps_acc, thinks_acc, started, effective_sim
+                )
                 return
 
             if intent in ("diagnose", "compare"):
@@ -1742,10 +2069,18 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                     step = _trace_event_to_step(ev)
                     if step:
                         steps_acc.append(step)
-                        push("step_update", {"step": step, "raw": ev}, simulated=effective_sim)
+                        push(
+                            "step_update",
+                            {"step": step, "raw": ev},
+                            simulated=effective_sim,
+                        )
                     if ev.get("ev") == "llm_call_end" and ev.get("think_preview"):
                         thinks_acc.append(f"[{ev.get('agent')}] {ev['think_preview']}")
-                        push("thinking_done", {"agent": ev.get("agent"), "text": ev["think_preview"]}, simulated=effective_sim)
+                        push(
+                            "thinking_done",
+                            {"agent": ev.get("agent"), "text": ev["think_preview"]},
+                            simulated=effective_sim,
+                        )
 
                 primary = _run_once_internal(
                     run_id=run_id,
@@ -1758,17 +2093,42 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                     cancel_event=cancel_event,
                 )
                 if cancel_event.is_set() or primary["status"] == "cancelled":
-                    _finish_cancelled(assistant_msg_id, steps_acc, thinks_acc, started, bool(primary.get("simulated", effective_sim)))
+                    _finish_cancelled(
+                        assistant_msg_id,
+                        steps_acc,
+                        thinks_acc,
+                        started,
+                        bool(primary.get("simulated", effective_sim)),
+                    )
                     return
 
-                probe_mode = primary.get("probe_mode", "replay" if effective_sim else "live")
+                probe_mode = primary.get(
+                    "probe_mode", "replay" if effective_sim else "live"
+                )
                 probe_warning = primary.get("probe_warning", "")
                 effective_sim = bool(primary.get("simulated", effective_sim))
 
                 serial_run = None
                 efficiency = None
                 if run_req.compare:
-                    push("step_update", {"step": {"id": uuid.uuid4().hex[:8], "agent": "benchmark", "kind": "compare", "title": "正在运行串行基线 (max_parallel=1) 以计算 A/B 加速比…", "status": "running", "latency_ms": None, "detail": "", "think": "", "data": {}, "simulated": effective_sim}}, simulated=effective_sim)
+                    push(
+                        "step_update",
+                        {
+                            "step": {
+                                "id": uuid.uuid4().hex[:8],
+                                "agent": "benchmark",
+                                "kind": "compare",
+                                "title": "正在运行串行基线 (max_parallel=1) 以计算 A/B 加速比…",
+                                "status": "running",
+                                "latency_ms": None,
+                                "detail": "",
+                                "think": "",
+                                "data": {},
+                                "simulated": effective_sim,
+                            }
+                        },
+                        simulated=effective_sim,
+                    )
                     serial_run = _run_once_internal(
                         run_id=run_id,
                         tag="serial_cmp",
@@ -1779,11 +2139,21 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                         cancel_event=cancel_event,
                     )
                     if cancel_event.is_set() or serial_run["status"] == "cancelled":
-                        _finish_cancelled(assistant_msg_id, steps_acc, thinks_acc, started, effective_sim)
+                        _finish_cancelled(
+                            assistant_msg_id,
+                            steps_acc,
+                            thinks_acc,
+                            started,
+                            effective_sim,
+                        )
                         return
-                    efficiency = analyze_efficiency(serial_run["events"], primary["events"])
+                    efficiency = analyze_efficiency(
+                        serial_run["events"], primary["events"]
+                    )
 
-                diffs = _enrich_diffs(primary["board"], text, scenario_id, include_aios_cfg=False)
+                diffs = _enrich_diffs(
+                    primary["board"], text, scenario_id, include_aios_cfg=False
+                )
                 for d in diffs:
                     push("file_diff", {"diff": d}, simulated=effective_sim)
 
@@ -1804,27 +2174,35 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                 }
                 with STATE.lock:
                     STATE.last_run = bundle
-                    STATE.run_history.appendleft({
-                        "run_id": run_id,
-                        "created_at": bundle["created_at"],
-                        "mode": mode,
-                        "probe_mode": probe_mode,
-                        "simulated": bundle["simulated"],
-                        "scenario": scenario_id,
-                        "status": primary["status"],
-                        "duration_ms": primary["metrics"].get("duration_ms", 0),
-                        "peak_parallel": primary["metrics"].get("peak_parallel", 0),
-                        "speedup": efficiency.get("speedup") if efficiency else None,
-                    })
+                    STATE.run_history.appendleft(
+                        {
+                            "run_id": run_id,
+                            "created_at": bundle["created_at"],
+                            "mode": mode,
+                            "probe_mode": probe_mode,
+                            "simulated": bundle["simulated"],
+                            "scenario": scenario_id,
+                            "status": primary["status"],
+                            "duration_ms": primary["metrics"].get("duration_ms", 0),
+                            "peak_parallel": primary["metrics"].get("peak_parallel", 0),
+                            "speedup": efficiency.get("speedup")
+                            if efficiency
+                            else None,
+                        }
+                    )
                 _atomic_write_text(
                     STUDIO_RUNS_DIR / run_id / "bundle.json",
                     json.dumps(bundle, ensure_ascii=False, indent=2),
                 )
 
-                prose = _format_diagnosis_prose(primary, diffs, efficiency, effective_sim)
+                prose = _format_diagnosis_prose(
+                    primary, diffs, efficiency, effective_sim
+                )
                 if probe_warning:
                     prose = f"> ⚠️ **探针降级提示**：{probe_warning}\n\n" + prose
-                thinking_full = "\n".join(thinks_acc) or "完成并发采集、实体关联与确定性安全审查。"
+                thinking_full = (
+                    "\n".join(thinks_acc) or "完成并发采集、实体关联与确定性安全审查。"
+                )
                 _stream_text_chunks(push, assistant_msg_id, "", prose, cancel_event)
 
                 suggestions = (
@@ -1849,11 +2227,19 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                             "run_id": run_id,
                             "probe_mode": probe_mode,
                             "probe_warning": probe_warning,
-                            "duration_ms": round(primary["metrics"].get("duration_ms", elapsed_ms), 1),
+                            "duration_ms": round(
+                                primary["metrics"].get("duration_ms", elapsed_ms), 1
+                            ),
                             "peak_parallel": primary["metrics"].get("peak_parallel", 1),
-                            "speedup": round(efficiency["speedup"], 2) if efficiency else None,
-                            "reduction_pct": round(efficiency["time_reduction_pct"], 1) if efficiency else None,
-                            "audit_pass": sum(1 for c in primary["correctness"] if c["ok"]),
+                            "speedup": round(efficiency["speedup"], 2)
+                            if efficiency
+                            else None,
+                            "reduction_pct": round(efficiency["time_reduction_pct"], 1)
+                            if efficiency
+                            else None,
+                            "audit_pass": sum(
+                                1 for c in primary["correctness"] if c["ok"]
+                            ),
                             "audit_total": len(primary["correctness"]),
                             "model": cfg_snapshot["llm_model"],
                         },
@@ -1868,9 +2254,25 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                     latest_report_md=primary["report_md"],
                     latest_efficiency=efficiency,
                 )
-                push("assistant_msg", {"message": assistant_msg, "bundle": bundle}, simulated=effective_sim)
-                HUB.publish("run_state", {"state": "finished", "run_id": run_id, "bundle": bundle}, source="system")
-                push("turn_done", {"status": primary["status"], "ok": primary["status"] == "ok", "duration_ms": round(elapsed_ms, 1)}, simulated=effective_sim)
+                push(
+                    "assistant_msg",
+                    {"message": assistant_msg, "bundle": bundle},
+                    simulated=effective_sim,
+                )
+                HUB.publish(
+                    "run_state",
+                    {"state": "finished", "run_id": run_id, "bundle": bundle},
+                    source="system",
+                )
+                push(
+                    "turn_done",
+                    {
+                        "status": primary["status"],
+                        "ok": primary["status"] == "ok",
+                        "duration_ms": round(elapsed_ms, 1),
+                    },
+                    simulated=effective_sim,
+                )
 
             elif intent == "patch":
                 cur = STORE.get_session(session_id) or {}
@@ -1881,8 +2283,13 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                     thinking = "缺少前置诊断黑板，不凭空编造配置文件或补丁。"
                     suggestions = ["服务从昨晚开始很慢，偶尔 502，帮我查一下"]
                 else:
-                    include_aios = any(k in text.lower() for k in ("aios", "config.yaml", "worker", "并发配置", "调优"))
-                    diffs = _enrich_diffs(board, text, scenario_id, include_aios_cfg=include_aios)
+                    include_aios = any(
+                        k in text.lower()
+                        for k in ("aios", "config.yaml", "worker", "并发配置", "调优")
+                    )
+                    diffs = _enrich_diffs(
+                        board, text, scenario_id, include_aios_cfg=include_aios
+                    )
                     for d in diffs:
                         push("file_diff", {"diff": d}, simulated=mode == "replay_mock")
                     step = {
@@ -1891,7 +2298,9 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                         "kind": "patch",
                         "title": f"已生成 {len(diffs)} 个带证据溯源的建议补丁（已拦截 deny 命令）",
                         "status": "done",
-                        "latency_ms": round((time.perf_counter() - started) * 1000.0, 1),
+                        "latency_ms": round(
+                            (time.perf_counter() - started) * 1000.0, 1
+                        ),
                         "detail": "",
                         "think": "",
                         "data": {"count": len(diffs)},
@@ -1900,18 +2309,34 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                     steps_acc.append(step)
                     push("step_update", {"step": step}, simulated=mode == "replay_mock")
                     if diffs:
-                        content = "### 已生成建议变更补丁（仅预览，未修改宿主机）\n\n" + "\n".join(
-                            f"- `{d['path']}`（`+{d['added']} -{d['removed']}` · 风险 `{d['risk']}` · 来源 `{d.get('source', 'template')}`）：{d['summary']}"
-                            for d in diffs
-                        ) + "\n\n点击右侧 **变更 Diff** 面板可逐行审查并安全写入 `.coagent/sandbox/`。"
+                        content = (
+                            "### 已生成建议变更补丁（仅预览，未修改宿主机）\n\n"
+                            + "\n".join(
+                                f"- `{d['path']}`（`+{d['added']} -{d['removed']}` · 风险 `{d['risk']}` · 来源 `{d.get('source', 'template')}`）：{d['summary']}"
+                                for d in diffs
+                            )
+                            + "\n\n点击右侧 **变更 Diff** 面板可逐行审查并安全写入 `.coagent/sandbox/`。"
+                        )
                     else:
                         content = "当前诊断为健康状态，无需生成任何修改补丁。"
                     thinking = "仅根据黑板真实探针字段与 Reviewer 安全分级构建 unified diff；不输出未验证或高危命令。"
-                    suggestions = ["这些命令安全吗？", "解释根因与跨域关联", "运行串/并行对比"]
+                    suggestions = [
+                        "这些命令安全吗？",
+                        "解释根因与跨域关联",
+                        "运行串/并行对比",
+                    ]
                 if cancel_event.is_set():
-                    _finish_cancelled(assistant_msg_id, steps_acc, [thinking], started, mode == "replay_mock")
+                    _finish_cancelled(
+                        assistant_msg_id,
+                        steps_acc,
+                        [thinking],
+                        started,
+                        mode == "replay_mock",
+                    )
                     return
-                _stream_text_chunks(push, assistant_msg_id, thinking, content, cancel_event)
+                _stream_text_chunks(
+                    push, assistant_msg_id, thinking, content, cancel_event
+                )
                 assistant_msg = STORE.append_message(
                     session_id,
                     {
@@ -1927,9 +2352,27 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                         "meta": {"model": cfg_snapshot["llm_model"]},
                     },
                 )
-                STORE.update_session(session_id, status="done", latest_diffs=diffs or cur.get("latest_diffs") or [])
-                push("assistant_msg", {"message": assistant_msg}, simulated=mode == "replay_mock")
-                push("turn_done", {"status": "ok", "ok": True, "duration_ms": round((time.perf_counter() - started) * 1000.0, 1)}, simulated=mode == "replay_mock")
+                STORE.update_session(
+                    session_id,
+                    status="done",
+                    latest_diffs=diffs or cur.get("latest_diffs") or [],
+                )
+                push(
+                    "assistant_msg",
+                    {"message": assistant_msg},
+                    simulated=mode == "replay_mock",
+                )
+                push(
+                    "turn_done",
+                    {
+                        "status": "ok",
+                        "ok": True,
+                        "duration_ms": round(
+                            (time.perf_counter() - started) * 1000.0, 1
+                        ),
+                    },
+                    simulated=mode == "replay_mock",
+                )
 
             else:  # followup
                 cur = STORE.get_session(session_id) or {}
@@ -1939,12 +2382,20 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                 efficiency = cur.get("latest_efficiency")
 
                 if mode == "live_aios" and board:
-                    sys_prompt = session_mod.build_followup_system_prompt(board, report_md, diffs)
+                    sys_prompt = session_mod.build_followup_system_prompt(
+                        board, report_md, diffs
+                    )
                     hist_msgs = [{"role": "system", "content": sys_prompt}]
-                    hist_msgs.extend(session_mod.compact_trajectory(cur.get("messages") or []))
+                    hist_msgs.extend(
+                        session_mod.compact_trajectory(cur.get("messages") or [])
+                    )
 
                     # 默认走 AIOS 内核 /query（与架构一致）；显式设置 STUDIO_DIRECT_STREAM=1 时启用直连 OpenAI SSE 流式。
-                    direct_base = cfg_snapshot["llm_base_url"] if os.environ.get("STUDIO_DIRECT_STREAM", "0") == "1" else ""
+                    direct_base = (
+                        cfg_snapshot["llm_base_url"]
+                        if os.environ.get("STUDIO_DIRECT_STREAM", "0") == "1"
+                        else ""
+                    )
                     with llm.runtime_config(
                         kernel_url=cfg_snapshot["kernel_url"],
                         model_name=cfg_snapshot["llm_model"],
@@ -1960,32 +2411,48 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                             api_key=cfg_snapshot["llm_api_key"] if direct_base else "",
                             model_name=cfg_snapshot["llm_model"],
                             on_delta=lambda kind, chunk: push(
-                                "thinking_delta" if kind == "thinking" else "content_delta",
+                                "thinking_delta"
+                                if kind == "thinking"
+                                else "content_delta",
                                 {"id": assistant_msg_id, "text": chunk},
                                 simulated=False,
                             ),
                             cancel_event=cancel_event,
                         )
                     if cancel_event.is_set():
-                        _finish_cancelled(assistant_msg_id, steps_acc, [think_txt] if think_txt else [], started, False)
+                        _finish_cancelled(
+                            assistant_msg_id,
+                            steps_acc,
+                            [think_txt] if think_txt else [],
+                            started,
+                            False,
+                        )
                         return
                     if think_txt:
-                        push("thinking_done", {"agent": "assistant", "text": think_txt}, simulated=False)
+                        push(
+                            "thinking_done",
+                            {"agent": "assistant", "text": think_txt},
+                            simulated=False,
+                        )
                     res = {
                         "content": answer_txt,
                         "thinking": think_txt or "基于黑板证据回答追问。",
-                        "steps": [{
-                            "id": uuid.uuid4().hex[:8],
-                            "agent": "assistant",
-                            "kind": "llm",
-                            "title": f"经 AIOS 内核多轮对话 ({cfg_snapshot['llm_model']})",
-                            "status": "done",
-                            "latency_ms": round((time.perf_counter() - started) * 1000.0, 1),
-                            "detail": "",
-                            "think": think_txt,
-                            "data": {},
-                            "simulated": False,
-                        }],
+                        "steps": [
+                            {
+                                "id": uuid.uuid4().hex[:8],
+                                "agent": "assistant",
+                                "kind": "llm",
+                                "title": f"经 AIOS 内核多轮对话 ({cfg_snapshot['llm_model']})",
+                                "status": "done",
+                                "latency_ms": round(
+                                    (time.perf_counter() - started) * 1000.0, 1
+                                ),
+                                "detail": "",
+                                "think": think_txt,
+                                "data": {},
+                                "simulated": False,
+                            }
+                        ],
                         "diffs": [],
                         "suggestions": ["查看修复补丁 diff", "运行串/并行对比"],
                         "simulated": False,
@@ -1993,21 +2460,44 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                     }
                 else:
                     res = session_mod.answer_followup_offline(
-                        text, board, report_md, diffs, scenario=scenario_id, efficiency=efficiency
+                        text,
+                        board,
+                        report_md,
+                        diffs,
+                        scenario=scenario_id,
+                        efficiency=efficiency,
                     )
                     for s in res.get("steps") or []:
                         if cancel_event.is_set():
-                            _finish_cancelled(assistant_msg_id, steps_acc, thinks_acc, started, True)
+                            _finish_cancelled(
+                                assistant_msg_id, steps_acc, thinks_acc, started, True
+                            )
                             return
                         steps_acc.append(s)
                         push("step_update", {"step": s}, simulated=True)
                     if res.get("thinking"):
                         thinks_acc.append(res["thinking"])
-                        push("thinking_done", {"agent": "diagnoser", "text": res["thinking"]}, simulated=True)
-                    _stream_text_chunks(push, assistant_msg_id, res.get("thinking", ""), res["content"], cancel_event)
+                        push(
+                            "thinking_done",
+                            {"agent": "diagnoser", "text": res["thinking"]},
+                            simulated=True,
+                        )
+                    _stream_text_chunks(
+                        push,
+                        assistant_msg_id,
+                        res.get("thinking", ""),
+                        res["content"],
+                        cancel_event,
+                    )
 
                 if cancel_event.is_set():
-                    _finish_cancelled(assistant_msg_id, steps_acc, thinks_acc, started, bool(res.get("simulated", True)))
+                    _finish_cancelled(
+                        assistant_msg_id,
+                        steps_acc,
+                        thinks_acc,
+                        started,
+                        bool(res.get("simulated", True)),
+                    )
                     return
 
                 assistant_msg = STORE.append_message(
@@ -2026,10 +2516,26 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                     },
                 )
                 STORE.update_session(session_id, status="done")
-                push("assistant_msg", {"message": assistant_msg}, simulated=bool(res.get("simulated", mode == "replay_mock")))
-                push("turn_done", {"status": "ok", "ok": True, "duration_ms": round((time.perf_counter() - started) * 1000.0, 1)}, simulated=bool(res.get("simulated", mode == "replay_mock")))
+                push(
+                    "assistant_msg",
+                    {"message": assistant_msg},
+                    simulated=bool(res.get("simulated", mode == "replay_mock")),
+                )
+                push(
+                    "turn_done",
+                    {
+                        "status": "ok",
+                        "ok": True,
+                        "duration_ms": round(
+                            (time.perf_counter() - started) * 1000.0, 1
+                        ),
+                    },
+                    simulated=bool(res.get("simulated", mode == "replay_mock")),
+                )
         except InterruptedError:
-            _finish_cancelled(assistant_msg_id, steps_acc, thinks_acc, started, effective_sim)
+            _finish_cancelled(
+                assistant_msg_id, steps_acc, thinks_acc, started, effective_sim
+            )
         except Exception as exc:
             STORE.update_session(session_id, status="error")
             err_msg = STORE.append_message(
@@ -2046,14 +2552,20 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
                 },
             )
             push("assistant_msg", {"message": err_msg}, simulated=effective_sim)
-            push("turn_done", {"status": "failed", "ok": False, "error": str(exc)[:300]}, simulated=effective_sim)
+            push(
+                "turn_done",
+                {"status": "failed", "ok": False, "error": str(exc)[:300]},
+                simulated=effective_sim,
+            )
         finally:
             with STATE.lock:
                 if STATE.session_cancels.get(session_id) is cancel_event:
                     STATE.session_cancels.pop(session_id, None)
             q_out.put(SENTINEL)
 
-    threading.Thread(target=worker, daemon=True, name=f"ChatTurn-{session_id[:8]}").start()
+    threading.Thread(
+        target=worker, daemon=True, name=f"ChatTurn-{session_id[:8]}"
+    ).start()
 
     async def stream_gen():
         idle = 0.0
@@ -2080,9 +2592,13 @@ async def api_chat_turn(session_id: str, req: ChatTurnRequest):
 
 # ── Workspace & Sandbox File Viewer ──────────────────────────────────────────
 
+
 @app.get("/api/sandbox")
 def api_sandbox():
-    return {"files": diff_engine.list_sandbox_files(SANDBOX_DIR), "sandbox_dir": str(SANDBOX_DIR)}
+    return {
+        "files": diff_engine.list_sandbox_files(SANDBOX_DIR),
+        "sandbox_dir": str(SANDBOX_DIR),
+    }
 
 
 @app.get("/api/workspace-file")
@@ -2099,6 +2615,7 @@ def api_workspace_file(path: str = Query(...)):
 
 
 # ── Env / Models / Config / Legacy Studio Endpoints ──────────────────────────
+
 
 @app.get("/api/env")
 def api_env():
@@ -2119,7 +2636,11 @@ def api_env():
 @app.post("/api/setup/init-cache")
 def api_init_cache():
     paths = _dl_mod.configure_local_caches()
-    HUB.publish("log", {"message": "已初始化本地隔离缓存目录（不写入系统盘）", "paths": paths}, source="system")
+    HUB.publish(
+        "log",
+        {"message": "已初始化本地隔离缓存目录（不写入系统盘）", "paths": paths},
+        source="system",
+    )
     return {"ok": True, "paths": paths}
 
 
@@ -2154,12 +2675,16 @@ def api_vllm_command(
     kv_cache: str = Query("auto"),
 ):
     default_id, _ = _catalog_default_model()
-    eff_model = model_id if isinstance(model_id, str) and model_id.strip() else default_id
+    eff_model = (
+        model_id if isinstance(model_id, str) and model_id.strip() else default_id
+    )
     eff_gpu = gpu if isinstance(gpu, str) and gpu.strip() else "t4"
     eff_source = source if isinstance(source, str) and source.strip() else "modelscope"
     eff_backend = backend if isinstance(backend, str) and backend.strip() else "vllm"
     eff_kv = kv_cache if isinstance(kv_cache, str) and kv_cache.strip() else "auto"
-    return _build_vllm_command(eff_model, eff_gpu, eff_source, backend=eff_backend, kv_cache=eff_kv)
+    return _build_vllm_command(
+        eff_model, eff_gpu, eff_source, backend=eff_backend, kv_cache=eff_kv
+    )
 
 
 @app.get("/api/hf/search")
@@ -2170,7 +2695,9 @@ def api_hf_search(
 ):
     """代理搜索 Hugging Face / HF-Mirror 文本生成模型（只读元数据，无权重下载）。"""
     if source not in _VALID_HF_SOURCES:
-        raise HTTPException(status_code=400, detail=f"仅支持 huggingface / hf-mirror，收到 {source!r}")
+        raise HTTPException(
+            status_code=400, detail=f"仅支持 huggingface / hf-mirror，收到 {source!r}"
+        )
     token = os.environ.get("HF_TOKEN", "").strip()
     return _hf_hub_mod.search_hf_models(q, source=source, limit=limit, token=token)
 
@@ -2184,12 +2711,16 @@ def api_hf_inspect(
 ):
     """检视指定 Hugging Face 仓库的体积、量化格式与本地显存适配等级（兼容 repo / repo_id）。"""
     if source not in _VALID_HF_SOURCES:
-        raise HTTPException(status_code=400, detail=f"仅支持 huggingface / hf-mirror，收到 {source!r}")
+        raise HTTPException(
+            status_code=400, detail=f"仅支持 huggingface / hf-mirror，收到 {source!r}"
+        )
     raw_repo = (repo or repo_id or "").strip()
     safe_repo = _normalize_hf_repo(raw_repo)
     target_vram = vram_gb if vram_gb > 0 else _local_vram_gb()
     token = os.environ.get("HF_TOKEN", "").strip()
-    return _hf_hub_mod.inspect_hf_repo(safe_repo, source=source, vram_gb=target_vram, token=token)
+    return _hf_hub_mod.inspect_hf_repo(
+        safe_repo, source=source, vram_gb=target_vram, token=token
+    )
 
 
 @app.post("/api/setup/recommend")
@@ -2212,22 +2743,34 @@ def api_setup_recommend(req: SetupRecommendRequest):
 
     if mode == "cloud":
         provider = next(
-            (p for p in cloud_providers if str(p.get("id") or "") == req.cloud_provider.strip()),
+            (
+                p
+                for p in cloud_providers
+                if str(p.get("id") or "") == req.cloud_provider.strip()
+            ),
             None,
         )
-        base_url = (req.base_url or (provider or {}).get("base_url") or "https://dashscope.aliyuncs.com/compatible-mode/v1").strip()
+        base_url = (
+            req.base_url
+            or (provider or {}).get("base_url")
+            or "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        ).strip()
         if base_url:
             base_url = _validate_http_url(base_url, "base_url")
-        model_name = (req.cloud_model or (provider or {}).get("default_model") or "qwen3-8b").strip()
+        model_name = (
+            req.cloud_model or (provider or {}).get("default_model") or "qwen3-8b"
+        ).strip()
         _reject_env_injection(model_name, "cloud_model")
-        env_preview = "\n".join([
-            f"LLM_MODEL={model_name}",
-            f"LLM_BASE_URL={base_url}",
-            "LLM_API_KEY=<YOUR_API_KEY>",
-            "CEREBRUM_KERNEL_URL=http://127.0.0.1:8000",
-            "SD_MAX_PARALLEL=4",
-            "SD_NO_THINK=1",
-        ])
+        env_preview = "\n".join(
+            [
+                f"LLM_MODEL={model_name}",
+                f"LLM_BASE_URL={base_url}",
+                "LLM_API_KEY=<YOUR_API_KEY>",
+                "CEREBRUM_KERNEL_URL=http://127.0.0.1:8000",
+                "SD_MAX_PARALLEL=4",
+                "SD_NO_THINK=1",
+            ]
+        )
         cfg_preview = (
             "llms:\n"
             "  models:\n"
@@ -2250,9 +2793,21 @@ def api_setup_recommend(req: SetupRecommendRequest):
             "setup_cmd": f"bash scripts/linux_setup.sh --profile cloud --source {source} --skip-start",
             "warnings": warnings,
             "checklist": [
-                {"id": "api_key", "label": "填入云端 API Key（仅存于本机 .env.local）", "done": False},
-                {"id": "probe", "label": "执行「链路体检」验证 /models 与对话调用", "done": False},
-                {"id": "render", "label": "渲染 AIOS/aios/config/config.yaml", "done": False},
+                {
+                    "id": "api_key",
+                    "label": "填入云端 API Key（仅存于本机 .env.local）",
+                    "done": False,
+                },
+                {
+                    "id": "probe",
+                    "label": "执行「链路体检」验证 /models 与对话调用",
+                    "done": False,
+                },
+                {
+                    "id": "render",
+                    "label": "渲染 AIOS/aios/config/config.yaml",
+                    "done": False,
+                },
             ],
         }
 
@@ -2264,30 +2819,53 @@ def api_setup_recommend(req: SetupRecommendRequest):
             gpu_id = str(env_report.get("matched_gpu_preset") or "t4")
         except Exception:
             gpu_id = "t4"
-    preset = next((p for p in gpu_presets if str(p.get("id") or "").lower() == gpu_id), None)
+    preset = next(
+        (p for p in gpu_presets if str(p.get("id") or "").lower() == gpu_id), None
+    )
     if preset is None:
-        preset = next((p for p in gpu_presets if str(p.get("id") or "").lower() == "t4"), gpu_presets[0] if gpu_presets else {})
+        preset = next(
+            (p for p in gpu_presets if str(p.get("id") or "").lower() == "t4"),
+            gpu_presets[0] if gpu_presets else {},
+        )
     target_vram = float(preset.get("vram_gb") or detected_vram or 0)
 
-    req_backend = req.backend.strip().lower() if req.backend.strip().lower() in _VALID_ENGINES else "auto"
+    req_backend = (
+        req.backend.strip().lower()
+        if req.backend.strip().lower() in _VALID_ENGINES
+        else "auto"
+    )
     default_id, _ = _catalog_default_model()
     selected_model_id = req.model_id.strip() or default_id
     hf_repo = req.hf_repo.strip()
     if hf_repo:
         safe_repo = _normalize_hf_repo(hf_repo)
         hf_src = "hf-mirror" if source == "hf-mirror" else "huggingface"
-        inspected = _hf_hub_mod.inspect_hf_repo(safe_repo, source=hf_src, vram_gb=target_vram)
-        eff_backend = inspected.get("recommended_backend") if req_backend == "auto" else req_backend
+        inspected = _hf_hub_mod.inspect_hf_repo(
+            safe_repo, source=hf_src, vram_gb=target_vram
+        )
+        eff_backend = (
+            inspected.get("recommended_backend")
+            if req_backend == "auto"
+            else req_backend
+        )
         if eff_backend not in ("vllm", "ollama", "llamacpp"):
             eff_backend = str(preset.get("recommended_engine") or "vllm")
         served_name = _dl_mod.slugify_repo(safe_repo).lower()[:48]
         vram_fit = str(inspected.get("fit") or "unknown")
         if vram_fit == "too_large":
-            warnings.append(f"显存不足：预计需 {inspected.get('min_vram_gb')} GB，目标预设 {target_vram:g} GB；建议改用更小量化或云端 API。")
+            warnings.append(
+                f"显存不足：预计需 {inspected.get('min_vram_gb')} GB，目标预设 {target_vram:g} GB；建议改用更小量化或云端 API。"
+            )
         elif vram_fit == "tight":
-            warnings.append(f"显存偏紧：预计需 {inspected.get('min_vram_gb')} GB / 目标 {target_vram:g} GB；建议开启 q8_0 KV 或缩小 ctx。")
+            warnings.append(
+                f"显存偏紧：预计需 {inspected.get('min_vram_gb')} GB / 目标 {target_vram:g} GB；建议开启 q8_0 KV 或缩小 ctx。"
+            )
         engine_used, launch_cmd = _build_engine_command(
-            entry={"id": safe_repo, "served_name": served_name, "min_vram_gb": inspected.get("min_vram_gb") or 0},
+            entry={
+                "id": safe_repo,
+                "served_name": served_name,
+                "min_vram_gb": inspected.get("min_vram_gb") or 0,
+            },
             preset=preset,
             repo=safe_repo,
             served=served_name,
@@ -2322,21 +2900,31 @@ def api_setup_recommend(req: SetupRecommendRequest):
         if built.get("source_warning"):
             warnings.append(built["source_warning"])
 
-    base_url = "http://127.0.0.1:11434/v1" if engine_used == "ollama" else "http://127.0.0.1:8091/v1"
-    kv_val = req.kv_cache if req.kv_cache in _VALID_KV_DTYPES and req.kv_cache != "auto" else str(preset.get("kv_cache_dtype") or "auto")
-    env_preview = "\n".join([
-        f"LLM_MODEL={llm_model}",
-        f"LLM_BASE_URL={base_url}",
-        "LLM_API_KEY=sk-local",
-        "CEREBRUM_KERNEL_URL=http://127.0.0.1:8000",
-        "SD_MAX_PARALLEL=4",
-        "SD_NO_THINK=1",
-        f"COAGENT_BACKEND={engine_used}",
-        f"COAGENT_KV_CACHE={kv_val}",
-        "# 可选开启 HRRN + KV 前缀亲和调度：AIOS_SCHEDULER_POLICY=hrrn_prefix",
-        "AIOS_SCHEDULER_POLICY=fifo",
-        "AIOS_PREFIX_TTL_S=30.0",
-    ])
+    base_url = (
+        "http://127.0.0.1:11434/v1"
+        if engine_used == "ollama"
+        else "http://127.0.0.1:8091/v1"
+    )
+    kv_val = (
+        req.kv_cache
+        if req.kv_cache in _VALID_KV_DTYPES and req.kv_cache != "auto"
+        else str(preset.get("kv_cache_dtype") or "auto")
+    )
+    env_preview = "\n".join(
+        [
+            f"LLM_MODEL={llm_model}",
+            f"LLM_BASE_URL={base_url}",
+            "LLM_API_KEY=sk-local",
+            "CEREBRUM_KERNEL_URL=http://127.0.0.1:8000",
+            "SD_MAX_PARALLEL=4",
+            "SD_NO_THINK=1",
+            f"COAGENT_BACKEND={engine_used}",
+            f"COAGENT_KV_CACHE={kv_val}",
+            "# 可选开启 HRRN + KV 前缀亲和调度：AIOS_SCHEDULER_POLICY=hrrn_prefix",
+            "AIOS_SCHEDULER_POLICY=fifo",
+            "AIOS_PREFIX_TTL_S=30.0",
+        ]
+    )
     cfg_preview = (
         "llms:\n"
         "  models:\n"
@@ -2361,9 +2949,21 @@ def api_setup_recommend(req: SetupRecommendRequest):
         ),
         "warnings": warnings,
         "checklist": [
-            {"id": "deps", "label": f"安装推理后端（{engine_used}）与 CUDA wheel（{cuda_wheel}）", "done": False},
-            {"id": "weights", "label": "下载权重并通过 SHA-256 完整性校验", "done": False},
-            {"id": "serve", "label": f"启动 {engine_used} 服务（{base_url}）", "done": False},
+            {
+                "id": "deps",
+                "label": f"安装推理后端（{engine_used}）与 CUDA wheel（{cuda_wheel}）",
+                "done": False,
+            },
+            {
+                "id": "weights",
+                "label": "下载权重并通过 SHA-256 完整性校验",
+                "done": False,
+            },
+            {
+                "id": "serve",
+                "label": f"启动 {engine_used} 服务（{base_url}）",
+                "done": False,
+            },
             {"id": "validate", "label": "运行一键配置校验与链路体检", "done": False},
         ],
     }
@@ -2377,34 +2977,64 @@ def api_setup_validate(req: SetupValidateRequest | None = Body(default=None)):
     checks = list(cfg_res.get("checks") or [])
 
     try:
-        env_rep = _check_env.collect_report(overrides={"skip_services": True, "coagent_dir": str(COAGENT_DIR), "models_dir": str(MODELS_DIR)})
+        env_rep = _check_env.collect_report(
+            overrides={
+                "skip_services": True,
+                "coagent_dir": str(COAGENT_DIR),
+                "models_dir": str(MODELS_DIR),
+            }
+        )
         for cid in ("gpu", "pip", "sysprobe"):
-            hit = next((c for c in (env_rep.get("checks") or []) if c.get("id") == cid), None)
+            hit = next(
+                (c for c in (env_rep.get("checks") or []) if c.get("id") == cid), None
+            )
             if hit:
                 checks.append(hit)
     except Exception as exc:
-        checks.append({"id": "env_check", "label": "环境检查", "status": "WARN", "detail": str(exc)[:180], "hint": ""})
+        checks.append(
+            {
+                "id": "env_check",
+                "label": "环境检查",
+                "status": "WARN",
+                "detail": str(exc)[:180],
+                "hint": "",
+            }
+        )
 
     if opt.probe_endpoint:
         with STATE.lock:
             saved = dict(STATE.config)
         b_url = _validate_http_url(opt.base_url or saved["llm_base_url"], "base_url")
         model = (opt.model or saved["llm_model"]).strip()
-        api_key = saved["llm_api_key"] if (_url_origin(b_url) and _url_origin(b_url) == _url_origin(saved["llm_base_url"])) else ""
+        api_key = (
+            saved["llm_api_key"]
+            if (
+                _url_origin(b_url)
+                and _url_origin(b_url) == _url_origin(saved["llm_base_url"])
+            )
+            else ""
+        )
         if b_url:
             for pr in probe_openai_endpoint(b_url, api_key, model, timeout=6.0):
-                checks.append({
-                    "id": f"probe_{pr.stage}",
-                    "label": pr.stage,
-                    "status": "PASS" if pr.status == "PASS" else ("SKIP" if pr.status == "SKIP" else "FAIL"),
-                    "detail": pr.detail,
-                    "hint": pr.hint,
-                })
+                checks.append(
+                    {
+                        "id": f"probe_{pr.stage}",
+                        "label": pr.stage,
+                        "status": "PASS"
+                        if pr.status == "PASS"
+                        else ("SKIP" if pr.status == "SKIP" else "FAIL"),
+                        "detail": pr.detail,
+                        "hint": pr.hint,
+                    }
+                )
 
     has_fail = any(c.get("status") == "FAIL" for c in checks)
     has_warn = any(c.get("status") == "WARN" for c in checks)
     overall = "blocked" if has_fail else ("warn" if has_warn else "ready")
-    next_action = str(cfg_res.get("next_action") or ("环境就绪，可发起诊断" if overall == "ready" else "按提示处理 WARN/FAIL 项"))
+    next_action = str(
+        cfg_res.get("next_action")
+        or ("环境就绪，可发起诊断" if overall == "ready" else "按提示处理 WARN/FAIL 项")
+    )
     return {"overall": overall, "checks": checks, "next_action": next_action}
 
 
@@ -2420,27 +3050,31 @@ def api_benchmarks_summary():
 
     series_perf = []
     if isinstance(live_direct, dict):
-        series_perf.append({
-            "id": "live_direct",
-            "label": "真机 T4 实测 (live-direct)",
-            "source_kind": "gpu_archive",
-            "serial_mean_ms": live_direct.get("serial_mean_ms"),
-            "parallel_mean_ms": live_direct.get("parallel_mean_ms"),
-            "speedup": live_direct.get("speedup"),
-            "time_reduction_pct": live_direct.get("time_reduction_pct"),
-            "meets_20pct": live_direct.get("meets_20pct"),
-        })
+        series_perf.append(
+            {
+                "id": "live_direct",
+                "label": "真机 T4 实测 (live-direct)",
+                "source_kind": "gpu_archive",
+                "serial_mean_ms": live_direct.get("serial_mean_ms"),
+                "parallel_mean_ms": live_direct.get("parallel_mean_ms"),
+                "speedup": live_direct.get("speedup"),
+                "time_reduction_pct": live_direct.get("time_reduction_pct"),
+                "meets_20pct": live_direct.get("meets_20pct"),
+            }
+        )
     if isinstance(live_bench, dict):
-        series_perf.append({
-            "id": "live_bench",
-            "label": "T4 固定回放 (live-bench)",
-            "source_kind": "gpu_archive",
-            "serial_mean_ms": live_bench.get("serial_mean_ms"),
-            "parallel_mean_ms": live_bench.get("parallel_mean_ms"),
-            "speedup": live_bench.get("speedup"),
-            "time_reduction_pct": live_bench.get("time_reduction_pct"),
-            "meets_20pct": live_bench.get("meets_20pct"),
-        })
+        series_perf.append(
+            {
+                "id": "live_bench",
+                "label": "T4 固定回放 (live-bench)",
+                "source_kind": "gpu_archive",
+                "serial_mean_ms": live_bench.get("serial_mean_ms"),
+                "parallel_mean_ms": live_bench.get("parallel_mean_ms"),
+                "speedup": live_bench.get("speedup"),
+                "time_reduction_pct": live_bench.get("time_reduction_pct"),
+                "meets_20pct": live_bench.get("meets_20pct"),
+            }
+        )
 
     # 同时兼容charts.js 的扁平字段与结构化字段，避免前端二次变换或字段漂移。
     ctx_budgets = []
@@ -2450,17 +3084,23 @@ def api_benchmarks_summary():
         for row in ctx_bench.get("budget_comparison") or []:
             leg = row.get("legacy") or {}
             pk = row.get("packed") or {}
-            ctx_budgets.append({
-                "budget": row.get("budget_chars"),
-                "raw_chars": row.get("raw_chars"),
-                "legacy_chars": leg.get("chars"),
-                "packed_chars": pk.get("chars"),
-                "saved_pct": pk.get("saved_pct"),
-                "legacy_recall": leg.get("anomaly_recall"),
-                "packed_recall": pk.get("anomaly_recall"),
-                "legacy_recall_pct": round(float(leg.get("anomaly_recall") or 0.0) * 100.0, 1),
-                "packed_recall_pct": round(float(pk.get("anomaly_recall") or 0.0) * 100.0, 1),
-            })
+            ctx_budgets.append(
+                {
+                    "budget": row.get("budget_chars"),
+                    "raw_chars": row.get("raw_chars"),
+                    "legacy_chars": leg.get("chars"),
+                    "packed_chars": pk.get("chars"),
+                    "saved_pct": pk.get("saved_pct"),
+                    "legacy_recall": leg.get("anomaly_recall"),
+                    "packed_recall": pk.get("anomaly_recall"),
+                    "legacy_recall_pct": round(
+                        float(leg.get("anomaly_recall") or 0.0) * 100.0, 1
+                    ),
+                    "packed_recall_pct": round(
+                        float(pk.get("anomaly_recall") or 0.0) * 100.0, 1
+                    ),
+                }
+            )
         af = ctx_bench.get("archived_fixture")
         if isinstance(af, dict):
             ctx_fixture = {
@@ -2490,12 +3130,15 @@ def api_benchmarks_summary():
         "serial_parallel": {
             "source_kind": "gpu_archive",
             "live_direct": series_perf[0] if isinstance(live_direct, dict) else None,
-            "live_bench": next((s for s in series_perf if s["id"] == "live_bench"), None),
+            "live_bench": next(
+                (s for s in series_perf if s["id"] == "live_bench"), None
+            ),
         },
         "serial_vs_parallel": {
             "source_kind": "gpu_archive",
             "series": series_perf,
-            "single_vs_multi": (archived.get("single_vs_multi") or {}).get("rows") or [],
+            "single_vs_multi": (archived.get("single_vs_multi") or {}).get("rows")
+            or [],
             "note": archived.get("note", ""),
         },
         "context_bench": (
@@ -2588,11 +3231,27 @@ def api_models_download(req: DownloadRequest):
         final_status = "error"
         final_message = ""
         try:
+
             def on_dl_event(ev: dict[str, Any]) -> None:
                 with STATE.lock:
                     if STATE.active_download_job_id == job_id:
                         STATE.download_state.update(
-                            {k: v for k, v in ev.items() if k in ("repo", "source", "target", "file", "downloaded_mb", "total_mb", "pct", "speed_mb_s", "message")}
+                            {
+                                k: v
+                                for k, v in ev.items()
+                                if k
+                                in (
+                                    "repo",
+                                    "source",
+                                    "target",
+                                    "file",
+                                    "downloaded_mb",
+                                    "total_mb",
+                                    "pct",
+                                    "speed_mb_s",
+                                    "message",
+                                )
+                            }
                         )
                         STATE.download_state["status"] = "downloading"
                         STATE.download_state["job_id"] = job_id
@@ -2641,9 +3300,16 @@ def api_models_download(req: DownloadRequest):
                         STATE.download_state["message"] = final_message
                     STATE.active_download_job_id = ""
                 published_state = dict(STATE.download_state)
-            HUB.publish("download", {"ev": "state", **published_state}, source="download", level="error" if final_status == "error" else "info")
+            HUB.publish(
+                "download",
+                {"ev": "state", **published_state},
+                source="download",
+                level="error" if final_status == "error" else "info",
+            )
 
-    threading.Thread(target=worker, daemon=True, name=f"ModelDownload-{job_id[:6]}").start()
+    threading.Thread(
+        target=worker, daemon=True, name=f"ModelDownload-{job_id[:6]}"
+    ).start()
     return {"accepted": True, "job_id": job_id, "state": initial_state}
 
 
@@ -2674,7 +3340,11 @@ def api_models_verify(req: VerifyModelRequest):
         if callable(fn):
             try:
                 res = fn(target)
-                return res if isinstance(res, dict) else {"ok": bool(res), "target": str(target)}
+                return (
+                    res
+                    if isinstance(res, dict)
+                    else {"ok": bool(res), "target": str(target)}
+                )
             except Exception as exc:
                 return {"ok": False, "target": str(target), "error": str(exc)[:300]}
 
@@ -2728,7 +3398,15 @@ def api_update_config(req: ConfigUpdate):
         _validate_http_url(req.kernel_url, "kernel_url")
 
     with STATE.lock:
-        for field in ("llm_model", "llm_base_url", "kernel_url", "max_parallel", "no_think", "strict_json", "use_llm_plan"):
+        for field in (
+            "llm_model",
+            "llm_base_url",
+            "kernel_url",
+            "max_parallel",
+            "no_think",
+            "strict_json",
+            "use_llm_plan",
+        ):
             val = getattr(req, field)
             if val is not None:
                 STATE.config[field] = val.strip() if isinstance(val, str) else val
@@ -2761,7 +3439,11 @@ def api_update_config(req: ConfigUpdate):
         lines = [f"{k}={v}" for k, v in env_values.items()]
         _atomic_write_text(env_path, "\n".join(lines) + "\n", mode=0o600)
 
-    HUB.publish("log", {"message": "已更新运行时配置", "model": cfg_snapshot["llm_model"]}, source="system")
+    HUB.publish(
+        "log",
+        {"message": "已更新运行时配置", "model": cfg_snapshot["llm_model"]},
+        source="system",
+    )
     return STATE.public_config()
 
 
@@ -2790,7 +3472,11 @@ def api_probe(req: ProbeRequest):
     # 仅当目标 (scheme, host, port) 与已保存端点完全一致时，才允许回退附带已保存的 API Key。
     if req.api_key:
         api_key = req.api_key
-    elif base_url and _url_origin(base_url) is not None and _url_origin(base_url) == _url_origin(cfg["llm_base_url"]):
+    elif (
+        base_url
+        and _url_origin(base_url) is not None
+        and _url_origin(base_url) == _url_origin(cfg["llm_base_url"])
+    ):
         api_key = cfg["llm_api_key"]
     else:
         api_key = ""
@@ -2805,10 +3491,14 @@ def api_probe(req: ProbeRequest):
         k_res = probe_kernel(kernel_url, timeout=req.timeout)
         results += k_res
         if any(r.status == "FAIL" for r in k_res):
-            results.append(ProbeResult("项目 LLM 层（/query）", SKIP, "内核不可用，跳过"))
+            results.append(
+                ProbeResult("项目 LLM 层（/query）", SKIP, "内核不可用，跳过")
+            )
         else:
             with llm.runtime_config(kernel_url=kernel_url, model_name=model):
-                results.append(probe_llm_layer(llm.chat_text, timeout=min(req.timeout, 30.0)))
+                results.append(
+                    probe_llm_layer(llm.chat_text, timeout=min(req.timeout, 30.0))
+                )
     else:
         results.append(ProbeResult("内核检查", SKIP, "未配置 kernel_url"))
 
@@ -2821,7 +3511,11 @@ def api_probe(req: ProbeRequest):
         "comparison": comparison,
         "all_ok": all(r.ok for r in results),
     }
-    HUB.publish("log", {"message": f"链路体检完成：{comparison}", "all_ok": payload["all_ok"]}, source="system")
+    HUB.publish(
+        "log",
+        {"message": f"链路体检完成：{comparison}", "all_ok": payload["all_ok"]},
+        source="system",
+    )
     return payload
 
 
@@ -2840,15 +3534,40 @@ def api_run(req: RunRequest):
     scenario = SCENARIO_CATALOG[req.scenario]
     probe_available = Path(probe_client.BIN).exists()
     est_sim = (req.mode == "replay_mock") or (not probe_available)
-    HUB.publish("run_state", {"state": "started", "run_id": run_id, "mode": req.mode, "scenario": req.scenario, "compare": req.compare, "simulated": est_sim}, source="system")
+    HUB.publish(
+        "run_state",
+        {
+            "state": "started",
+            "run_id": run_id,
+            "mode": req.mode,
+            "scenario": req.scenario,
+            "compare": req.compare,
+            "simulated": est_sim,
+        },
+        source="system",
+    )
 
     def worker():
         try:
-            primary = _run_once_internal(run_id=run_id, tag="parallel" if req.max_parallel > 1 else "serial", req=req, scenario=scenario, max_parallel=req.max_parallel, publish_live=True)
+            primary = _run_once_internal(
+                run_id=run_id,
+                tag="parallel" if req.max_parallel > 1 else "serial",
+                req=req,
+                scenario=scenario,
+                max_parallel=req.max_parallel,
+                publish_live=True,
+            )
             serial_run = None
             efficiency = None
             if req.compare:
-                serial_run = _run_once_internal(run_id=run_id, tag="serial_cmp", req=req, scenario=scenario, max_parallel=1, publish_live=False)
+                serial_run = _run_once_internal(
+                    run_id=run_id,
+                    tag="serial_cmp",
+                    req=req,
+                    scenario=scenario,
+                    max_parallel=1,
+                    publish_live=False,
+                )
                 efficiency = analyze_efficiency(serial_run["events"], primary["events"])
 
             probe_mode = primary.get("probe_mode", "replay" if est_sim else "live")
@@ -2870,25 +3589,36 @@ def api_run(req: RunRequest):
             }
             with STATE.lock:
                 STATE.last_run = bundle
-                STATE.run_history.appendleft({
-                    "run_id": run_id,
-                    "created_at": bundle["created_at"],
-                    "mode": req.mode,
-                    "probe_mode": probe_mode,
-                    "simulated": bundle["simulated"],
-                    "scenario": req.scenario,
-                    "status": primary["status"],
-                    "duration_ms": primary["metrics"].get("duration_ms", 0),
-                    "peak_parallel": primary["metrics"].get("peak_parallel", 0),
-                    "speedup": efficiency.get("speedup") if efficiency else None,
-                })
+                STATE.run_history.appendleft(
+                    {
+                        "run_id": run_id,
+                        "created_at": bundle["created_at"],
+                        "mode": req.mode,
+                        "probe_mode": probe_mode,
+                        "simulated": bundle["simulated"],
+                        "scenario": req.scenario,
+                        "status": primary["status"],
+                        "duration_ms": primary["metrics"].get("duration_ms", 0),
+                        "peak_parallel": primary["metrics"].get("peak_parallel", 0),
+                        "speedup": efficiency.get("speedup") if efficiency else None,
+                    }
+                )
             _atomic_write_text(
                 STUDIO_RUNS_DIR / run_id / "bundle.json",
                 json.dumps(bundle, ensure_ascii=False, indent=2),
             )
-            HUB.publish("run_state", {"state": "finished", "run_id": run_id, "bundle": bundle}, source="system")
+            HUB.publish(
+                "run_state",
+                {"state": "finished", "run_id": run_id, "bundle": bundle},
+                source="system",
+            )
         except Exception as exc:
-            HUB.publish("run_state", {"state": "error", "run_id": run_id, "error": str(exc)}, source="system", level="error")
+            HUB.publish(
+                "run_state",
+                {"state": "error", "run_id": run_id, "error": str(exc)},
+                source="system",
+                level="error",
+            )
         finally:
             with STATE.lock:
                 STATE.running = False
@@ -2900,7 +3630,11 @@ def api_run(req: RunRequest):
 @app.get("/api/runs")
 def api_runs():
     with STATE.lock:
-        return {"running": STATE.running, "history": list(STATE.run_history), "last_run": STATE.last_run}
+        return {
+            "running": STATE.running,
+            "history": list(STATE.run_history),
+            "last_run": STATE.last_run,
+        }
 
 
 @app.get("/api/runs/{run_id}")
@@ -2925,7 +3659,9 @@ def api_get_run_perfetto(run_id: str, download: bool = Query(False)):
         try:
             events = load_trace(str(trace_path))
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=f"读取运行轨迹失败: {exc}") from exc
+            raise HTTPException(
+                status_code=500, detail=f"读取运行轨迹失败: {exc}"
+            ) from exc
     else:
         with STATE.lock:
             if STATE.last_run and STATE.last_run.get("run_id") == run_id:
@@ -2945,12 +3681,18 @@ def api_get_run_perfetto(run_id: str, download: bool = Query(False)):
     doc = trace_events_to_perfetto(events, title=f"CoAgentOS ({run_id})")
     headers: dict[str, str] = {}
     if download:
-        headers["Content-Disposition"] = f'attachment; filename="coagentos-{run_id}.perfetto.json"'
+        headers["Content-Disposition"] = (
+            f'attachment; filename="coagentos-{run_id}.perfetto.json"'
+        )
     return JSONResponse(content=doc, headers=headers)
 
 
 @app.get("/api/logs")
-def api_logs(limit: int = Query(200, ge=1, le=1000), source: str = Query("all"), q: str = Query("")):
+def api_logs(
+    limit: int = Query(200, ge=1, le=1000),
+    source: str = Query("all"),
+    q: str = Query(""),
+):
     return {"items": HUB.recent(limit=limit, source=source, query=q)}
 
 
@@ -2976,4 +3718,8 @@ async def api_events():
         finally:
             HUB.unsubscribe(sub)
 
-    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

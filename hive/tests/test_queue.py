@@ -1,7 +1,7 @@
 """网关队列（SchedulerService）的离线单元测试。
 
-这些用例不碰 HTTP：直接 submit + wait，用真实的
-`AdaptiveBatcher` / `AdmissionController`，能精确控制“什么时候 release”。
+不走 HTTP：直接 submit + wait，使用真实的
+`AdaptiveBatcher` / `AdmissionController`，可精确控制 release 时机。
 """
 
 import time
@@ -17,7 +17,7 @@ def _service(
     estimated_service_s: float = 0.5,
     replica_free_kv_provider=None,
 ) -> tuple[SchedulerService, AdmissionController]:
-    """造一个已启动的调度器 + 准入控制器。"""
+    """构造一个已启动的调度器与准入控制器。"""
     admission = AdmissionController(
         AdmissionConfig(
             max_inflight=max_inflight,
@@ -93,7 +93,7 @@ def test_queue_waits_for_release():
 
         second = service.submit({}, priority=1, est_tokens=10)
         time.sleep(0.05)
-        assert second.done is False  # 还在队列里等
+        assert second.done is False
 
         admission.release(1)
         outcome = second.wait(1.0)
@@ -137,7 +137,7 @@ def test_interactive_is_admitted_before_batch():
         assert interactive.wait(1.0).allowed is True
 
         time.sleep(0.02)
-        assert batch.done is False  # 交互占着唯一名额
+        assert batch.done is False
 
         admission.release(0)
         assert batch.wait(1.0).allowed is True
@@ -249,12 +249,19 @@ def test_blocked_batch_requeue_keeps_fifo_order():
         )
     )
     batcher = AdaptiveBatcher(
-        BatchConfig(min_wait_ms=0, max_wait_ms=2, max_batch_size=4, max_batch_tokens=10000)
+        BatchConfig(
+            min_wait_ms=0, max_wait_ms=2, max_batch_size=4, max_batch_tokens=10000
+        )
     )
     service = SchedulerService(
         batcher,
         admission,
-        QueueConfig(max_wait_ms=5000, estimated_service_s=0.01, dispatch_interval_ms=1, max_queue_depth=16),
+        QueueConfig(
+            max_wait_ms=5000,
+            estimated_service_s=0.01,
+            dispatch_interval_ms=1,
+            max_queue_depth=16,
+        ),
     )
     service.start()
     try:
@@ -271,7 +278,7 @@ def test_blocked_batch_requeue_keeps_fifo_order():
 
         admission.release(priority=1)
         assert second.wait(1.0).allowed is True
-        # 第二名额被 second 占用，third 必须仍在等待（若重排反转，这里会先放行 third）
+        # 若重排时顺序被反转，third 会先于 second 被放行
         assert third.wait(0.05).reason == "timeout"
         admission.release(priority=1)
         assert third.wait(1.0).allowed is True

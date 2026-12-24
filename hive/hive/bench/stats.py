@@ -22,8 +22,10 @@ from __future__ import annotations
 
 # math.ceil：向上取整。nearest-rank 用它把"第 95% 个"换算成数组下标。
 import math
+
 # statistics.mean：算术平均。只用于报告里的参考值，不参与 SLO 判定。
 import statistics
+
 # Iterable 是类型注解用的抽象类型：表示"任何能 for 循环的东西"。
 from collections.abc import Iterable
 
@@ -89,7 +91,14 @@ def summarize(values: Iterable[float]) -> dict[str, float]:
     data = list(values)
 
     if not data:
-        return {"count": 0.0, "mean": 0.0, "p50": 0.0, "p95": 0.0, "p99": 0.0, "max": 0.0}
+        return {
+            "count": 0.0,
+            "mean": 0.0,
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0,
+        }
 
     return {
         "count": float(len(data)),

@@ -12,12 +12,12 @@ SYSDOCTOR_ROOT = Path(__file__).resolve().parents[1]
 if str(SYSDOCTOR_ROOT) not in sys.path:
     sys.path.insert(0, str(SYSDOCTOR_ROOT))
 
-import agents.diagnoser.entry as diagnoser_entry          # noqa: E402
-import agents.planner.entry as planner_entry              # noqa: E402
-from eval.verify_correctness import audit                 # noqa: E402
-from sysdoctor_core import base                           # noqa: E402
-from sysdoctor_core.orchestrator import run_sysdoctor     # noqa: E402
-from sysdoctor_core.schemas import (                      # noqa: E402
+import agents.diagnoser.entry as diagnoser_entry
+import agents.planner.entry as planner_entry
+from eval.verify_correctness import audit
+from sysdoctor_core import base
+from sysdoctor_core.orchestrator import run_sysdoctor
+from sysdoctor_core.schemas import (
     CompactDiagnosis,
     CompactRootCause,
     Plan,
@@ -25,13 +25,13 @@ from sysdoctor_core.schemas import (                      # noqa: E402
     SeverityReport,
     Subtask,
 )
-from sysdoctor_core.trace2mermaid import render_file      # noqa: E402
-from sysdoctor_core.trace_eval import (                   # noqa: E402
+from sysdoctor_core.trace2mermaid import render_file
+from sysdoctor_core.trace_eval import (
     analyze_trace,
     check_requirements,
     load_trace,
 )
-from tools.sysprobe import client                         # noqa: E402
+from tools.sysprobe import client
 
 FIXTURES = SYSDOCTOR_ROOT / "tests" / "fixtures" / "sysprobe"
 SEVERITY_COUNTS = {
@@ -78,7 +78,11 @@ def run(out_dir: Path, question: str, max_parallel: int, timeout: float) -> int:
 
     # 当允许 4 路并发时用 Barrier 对齐四个 Analyst，保证演示 trace 稳定呈现峰值并发 4，
     # 不因 Windows 线程调度在亚毫秒内错开而偶发退化为峰值 3。
-    wave_barrier = threading.Barrier(4, timeout=min(1.0, max(0.1, timeout * 0.5))) if max_parallel >= 4 else None
+    wave_barrier = (
+        threading.Barrier(4, timeout=min(1.0, max(0.1, timeout * 0.5)))
+        if max_parallel >= 4
+        else None
+    )
 
     def run_fake_chat_json(agent, system, user, model_cls, **kwargs):
         if model_cls is SeverityReport:
@@ -143,9 +147,15 @@ def run(out_dir: Path, question: str, max_parallel: int, timeout: float) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="SysDoctor 离线全链路演示（回放探针 + 假模型）")
+    parser = argparse.ArgumentParser(
+        description="SysDoctor 离线全链路演示（回放探针 + 假模型）"
+    )
     parser.add_argument("--out", default="runs/offline-demo", help="输出目录")
-    parser.add_argument("--question", default="服务从昨晚开始很慢，偶尔 502，帮我查一下", help="用户故障描述")
+    parser.add_argument(
+        "--question",
+        default="服务从昨晚开始很慢，偶尔 502，帮我查一下",
+        help="用户故障描述",
+    )
     parser.add_argument("--max-parallel", type=int, default=4, help="DAG 最大并发")
     parser.add_argument("--timeout", type=float, default=10.0, help="单步消息超时秒数")
     args = parser.parse_args(argv)

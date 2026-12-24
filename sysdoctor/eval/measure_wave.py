@@ -10,15 +10,15 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from agents.log_analyst.entry import LogAnalyst                       # noqa: E402
-from agents.network_analyst.entry import NetworkAnalyst               # noqa: E402
-from agents.resource_analyst.entry import ResourceAnalyst             # noqa: E402
-from agents.storage_analyst.entry import StorageAnalyst               # noqa: E402
-from sysdoctor_core import base                                       # noqa: E402
-from sysdoctor_core.bus import Bus                                    # noqa: E402
-from sysdoctor_core.dag import run_dag                                # noqa: E402
-from sysdoctor_core.schemas import CAPS, Findings                     # noqa: E402
-from sysdoctor_core.trace_eval import (                               # noqa: E402
+from agents.log_analyst.entry import LogAnalyst
+from agents.network_analyst.entry import NetworkAnalyst
+from agents.resource_analyst.entry import ResourceAnalyst
+from agents.storage_analyst.entry import StorageAnalyst
+from sysdoctor_core import base
+from sysdoctor_core.bus import Bus
+from sysdoctor_core.dag import run_dag
+from sysdoctor_core.schemas import CAPS, Findings
+from sysdoctor_core.trace_eval import (
     analyze_trace,
     check_requirements,
     load_trace,
@@ -63,7 +63,13 @@ def run_wave(args) -> dict:
     def execute(task: dict) -> dict:
         cap = task["capability"]
         agent = agents[cap]
-        bus.log("assign", task=task["id"], capability=cap, agent=agent.name, mode="capability_static")
+        bus.log(
+            "assign",
+            task=task["id"],
+            capability=cap,
+            agent=agent.name,
+            mode="capability_static",
+        )
         reply = bus.ask(
             "planner",
             agent.name,
@@ -89,7 +95,9 @@ def run_wave(args) -> dict:
             max_parallel=args.max_parallel,
             simulated=args.mock_llm_ms is not None,
         )
-        states = run_dag(tasks, execute, bus=bus, max_parallel=args.max_parallel, known_caps=CAPS)
+        states = run_dag(
+            tasks, execute, bus=bus, max_parallel=args.max_parallel, known_caps=CAPS
+        )
         bus.log("run_end", states=states)
     finally:
         # 先停线程再关 trace，避免退出时写已关闭文件
@@ -115,11 +123,17 @@ def run_wave(args) -> dict:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="测量 SysDoctor 四 Analyst 波次的串/并行耗时")
-    parser.add_argument("--trace", default="runs/sysdoctor/wave.trace.jsonl", help="trace 输出路径")
+    parser = argparse.ArgumentParser(
+        description="测量 SysDoctor 四 Analyst 波次的串/并行耗时"
+    )
+    parser.add_argument(
+        "--trace", default="runs/sysdoctor/wave.trace.jsonl", help="trace 输出路径"
+    )
     parser.add_argument("--max-parallel", type=int, default=4, help="DAG 最大并发数")
     parser.add_argument("--timeout", type=float, default=120.0, help="单次请求超时秒数")
-    parser.add_argument("--mock-llm-ms", type=float, default=None, help="固定延迟假模型（离线冒烟）")
+    parser.add_argument(
+        "--mock-llm-ms", type=float, default=None, help="固定延迟假模型（离线冒烟）"
+    )
     parser.add_argument("--out", default=None, help="可选 summary JSON 输出路径")
     parser.add_argument("--json", action="store_true", help="仅输出 JSON")
     args = parser.parse_args()
@@ -128,7 +142,9 @@ def main() -> int:
     if args.out:
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        out.write_text(
+            json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
 
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, indent=2))

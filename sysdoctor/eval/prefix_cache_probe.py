@@ -16,15 +16,15 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import json
 import math
-from pathlib import Path
 import re
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 # 同时兼容 vLLM v0.6–v0.17+ 常见前缀缓存与吞吐指标名（按优先级保留原始键）。
@@ -50,7 +50,9 @@ _LINE_RE = re.compile(
 )
 
 
-def parse_prometheus_metrics(text: str, tracked: tuple[str, ...] = TRACKED_METRICS) -> dict[str, float]:
+def parse_prometheus_metrics(
+    text: str, tracked: tuple[str, ...] = TRACKED_METRICS
+) -> dict[str, float]:
     """按指标名聚合 Prometheus 文本快照（同指标多组 label 求和，gauges 按实际单值）。"""
     wanted = set(tracked)
     totals: dict[str, float] = {}
@@ -74,7 +76,9 @@ def parse_prometheus_metrics(text: str, tracked: tuple[str, ...] = TRACKED_METRI
     return totals
 
 
-def _pick_pair(metrics: dict[str, float]) -> tuple[str | None, float, str | None, float]:
+def _pick_pair(
+    metrics: dict[str, float],
+) -> tuple[str | None, float, str | None, float]:
     """选择成对的 (hits, queries) 计数器，兼容旧版 `gpu_prefix_cache_*` 命名。"""
     candidates = (
         ("vllm:prefix_cache_hits_total", "vllm:prefix_cache_queries_total"),
@@ -92,7 +96,10 @@ def build_snapshot(url: str, raw_text: str) -> dict[str, Any]:
     h_key, hits, q_key, queries = _pick_pair(metrics)
     hit_rate = (hits / queries) if (q_key and queries > 0) else None
     if hit_rate is None:
-        for rate_key in ("vllm:gpu_prefix_cache_hit_rate", "vllm:prefix_cache_hit_rate"):
+        for rate_key in (
+            "vllm:gpu_prefix_cache_hit_rate",
+            "vllm:prefix_cache_hit_rate",
+        ):
             if rate_key in metrics:
                 hit_rate = metrics[rate_key]
                 break
@@ -126,9 +133,15 @@ def diff_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str, A
         elif delta_queries > 0:
             delta_hit_rate = round(delta_hits / delta_queries, 6)
 
-    prompt_delta = float(a_m.get("vllm:prompt_tokens_total", 0.0)) - float(b_m.get("vllm:prompt_tokens_total", 0.0))
-    gen_delta = float(a_m.get("vllm:generation_tokens_total", 0.0)) - float(b_m.get("vllm:generation_tokens_total", 0.0))
-    req_delta = float(a_m.get("vllm:request_success_total", 0.0)) - float(b_m.get("vllm:request_success_total", 0.0))
+    prompt_delta = float(a_m.get("vllm:prompt_tokens_total", 0.0)) - float(
+        b_m.get("vllm:prompt_tokens_total", 0.0)
+    )
+    gen_delta = float(a_m.get("vllm:generation_tokens_total", 0.0)) - float(
+        b_m.get("vllm:generation_tokens_total", 0.0)
+    )
+    req_delta = float(a_m.get("vllm:request_success_total", 0.0)) - float(
+        b_m.get("vllm:request_success_total", 0.0)
+    )
     return {
         "before_utc": before.get("timestamp_utc"),
         "after_utc": after.get("timestamp_utc"),
@@ -138,7 +151,9 @@ def diff_snapshots(before: dict[str, Any], after: dict[str, Any]) -> dict[str, A
         "delta_hits": round(delta_hits, 2),
         "delta_queries": round(delta_queries, 2),
         "delta_hit_rate": delta_hit_rate,
-        "delta_hit_pct": round(delta_hit_rate * 100.0, 2) if delta_hit_rate is not None else None,
+        "delta_hit_pct": round(delta_hit_rate * 100.0, 2)
+        if delta_hit_rate is not None
+        else None,
         "delta_prompt_tokens": round(prompt_delta, 2) if prompt_delta >= 0 else None,
         "delta_generation_tokens": round(gen_delta, 2) if gen_delta >= 0 else None,
         "delta_requests": round(req_delta, 2) if req_delta >= 0 else None,
@@ -151,7 +166,7 @@ def fetch_metrics(url: str, timeout: float = 10.0) -> str:
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise ValueError(f"只允许 http/https 端点 URL，收到：{url!r}")
     req = urllib.request.Request(url, headers={"Accept": "text/plain"}, method="GET")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read().decode("utf-8", errors="replace")
 
 
@@ -193,17 +208,34 @@ vllm:generation_tokens_total{model_name="qwen3-8b"} 1100
         "vllm:gpu_prefix_cache_hits_total 30\nvllm:gpu_prefix_cache_queries_total 100\n",
     )
     assert legacy["cumulative_hit_rate"] == 0.3
-    print(json.dumps({"self_test": "PASS", "sample_diff": d}, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {"self_test": "PASS", "sample_diff": d}, ensure_ascii=False, indent=2
+        )
+    )
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="抓取 vLLM /metrics 并计算 Prefix Cache 增量命中率")
-    parser.add_argument("--url", default="http://127.0.0.1:8091/metrics", help="vLLM Prometheus /metrics 地址")
+    parser = argparse.ArgumentParser(
+        description="抓取 vLLM /metrics 并计算 Prefix Cache 增量命中率"
+    )
+    parser.add_argument(
+        "--url",
+        default="http://127.0.0.1:8091/metrics",
+        help="vLLM Prometheus /metrics 地址",
+    )
     parser.add_argument("--snapshot", help="将当前抓取结果写入 JSON 快照路径")
-    parser.add_argument("--diff", nargs=2, metavar=("BEFORE_JSON", "AFTER_JSON"), help="计算两份快照间的增量命中率")
+    parser.add_argument(
+        "--diff",
+        nargs=2,
+        metavar=("BEFORE_JSON", "AFTER_JSON"),
+        help="计算两份快照间的增量命中率",
+    )
     parser.add_argument("--timeout", type=float, default=10.0, help="HTTP 超时秒数")
-    parser.add_argument("--self-test", action="store_true", help="运行离线解析与差分自检")
+    parser.add_argument(
+        "--self-test", action="store_true", help="运行离线解析与差分自检"
+    )
     args = parser.parse_args()
 
     if args.self_test:
@@ -226,7 +258,9 @@ def main() -> int:
     if args.snapshot:
         out_path = Path(args.snapshot)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(snap, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        out_path.write_text(
+            json.dumps(snap, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
     print(json.dumps(snap, ensure_ascii=False, indent=2))
     return 0
 

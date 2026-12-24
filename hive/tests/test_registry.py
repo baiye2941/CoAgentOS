@@ -5,7 +5,6 @@
 """
 
 import pytest
-
 from hive.kernel.registry import ReplicaRegistry, ReplicaSpec
 from hive.kernel.router import RouteRequest, choose_replica
 
@@ -106,7 +105,10 @@ def test_duplicate_and_invalid_spec_rejected():
     with pytest.raises(ValueError):
         ReplicaSpec(name="", base_url="http://x/v1").validate()
     with pytest.raises(ValueError):
-        ReplicaSpec(name="a", base_url="", ).validate()
+        ReplicaSpec(
+            name="a",
+            base_url="",
+        ).validate()
     with pytest.raises(ValueError):
         ReplicaSpec(name="a", base_url="http://x/v1", cost_per_token=-1).validate()
     with pytest.raises(ValueError):

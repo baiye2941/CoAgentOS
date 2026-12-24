@@ -107,7 +107,9 @@ def probe(sub: str, /, **args) -> dict:
         return json.loads(proc.stdout)
 
     except FileNotFoundError:
-        return {"error": f"找不到 sysprobe 二进制：{BIN}（Linux 下执行 cargo build --release）"}
+        return {
+            "error": f"找不到 sysprobe 二进制：{BIN}（Linux 下执行 cargo build --release）"
+        }
     except json.JSONDecodeError as exc:
         return {"error": f"sysprobe 输出不是合法 JSON：{exc}"}
     except Exception as exc:
@@ -203,7 +205,9 @@ def guard_batch(cmds: list[str]) -> list[dict]:
             ):
                 return parsed
     except FileNotFoundError:
-        err = {"error": f"找不到 sysprobe 二进制：{BIN}（Linux 下执行 cargo build --release）"}
+        err = {
+            "error": f"找不到 sysprobe 二进制：{BIN}（Linux 下执行 cargo build --release）"
+        }
         return [dict(err) for _ in cmds]
     except Exception:  # noqa: BLE001
         pass

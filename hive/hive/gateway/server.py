@@ -25,43 +25,36 @@
 
 from __future__ import annotations
 
-# argparse：命令行入口。
 import argparse
-# hashlib：把 system prompt 做成稳定的 prefix_hash，供路由做前缀亲和。
 import hashlib
-# json：请求/响应编解码。
 import json
-# math：Retry-After 秒数向上取整。
 import math
-# select / socket：排队阶段检测客户端是否已关闭（MSG_PEEK 不消费数据）。
+
+# select / socket：排队阶段用 MSG_PEEK 探测客户端是否已断开。
 import select
 import socket
-# threading：HTTP 服务线程 + 统计锁。
 import threading
-# time：CLI 主循环的 sleep。
 import time
-# urllib：转发上游（标准库，避免给网关加第三方依赖）。
+
+# urllib：转发上游；用标准库避免引入第三方 HTTP 依赖。
 import urllib.error
 import urllib.request
-# dataclass：统计数据只用它，少写样板代码。
 from dataclasses import dataclass, field
-# BaseHTTPRequestHandler / ThreadingHTTPServer：标准库 HTTP 服务。
-#   Threading 版本每个连接一个线程，才能同时处理多个流式请求。
+
+# ThreadingHTTPServer：每连接一线程，才能同时处理多个流式请求。
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-# Any：JSON 解析结果的类型。
 from typing import Any
 
 from hive.gateway.config import GatewayConfig, load_replicas, save_replicas
 from hive.gateway.metrics_cache import MetricsCache
-from hive.gateway.queue import QueueConfig, QueueOutcome, SchedulerService
+from hive.gateway.queue import QueueConfig, SchedulerService
 from hive.kernel.admission import AdmissionConfig, AdmissionController
 from hive.kernel.collector import CollectorConfig, ReplicaCollector
 from hive.kernel.registry import ReplicaRegistry, ReplicaSpec
 from hive.kernel.router import RouteRequest, choose_replica
 from hive.kernel.scheduler import AdaptiveBatcher, BatchConfig
 
-# 优先级协议：HTTP 头用可读名字，内部用 0/1/2 整数。
-# 和 scheduler.Priority 的数值保持一致，避免网关和内核各有一套映射。
+# 优先级映射与 scheduler.Priority 数值保持一致，避免网关与内核各有一套映射。
 _PRIORITY_BY_NAME = {"interactive": 0, "normal": 1, "batch": 2}
 
 
@@ -226,7 +219,9 @@ class GatewayStats:
     rejected: dict[str, int] = field(default_factory=dict)
     routed: dict[str, int] = field(default_factory=dict)
     route_failed: dict[str, int] = field(default_factory=dict)
-    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+    _lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False
+    )
 
     def record_admitted(self) -> None:
         with self._lock:
@@ -272,8 +267,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
     拿到 GatewayServer 上挂的 config / admission / metrics / stats。
     """
 
-    # 关掉默认访问日志：压测时每个请求一行会把终端刷爆。
-    def log_message(self, format: str, *args) -> None:  # noqa: A002 —— 沿用父类签名
+    # 关闭默认访问日志：压测时逐请求的日志会淹没终端。
+    def log_message(self, format: str, *args) -> None:
         return
 
     def do_GET(self) -> None:
@@ -316,13 +311,19 @@ class GatewayHandler(BaseHTTPRequestHandler):
         try:
             priority = priority_from_header(self.headers.get("X-Hive-Priority"))
         except ValueError as exc:
-            self._send_json(400, {"error": {"type": "invalid_priority", "message": str(exc)}})
+            self._send_json(
+                400, {"error": {"type": "invalid_priority", "message": str(exc)}}
+            )
             return
 
         try:
-            deadline_ms = deadline_ms_from_header(self.headers.get("X-Hive-Deadline-Ms"))
+            deadline_ms = deadline_ms_from_header(
+                self.headers.get("X-Hive-Deadline-Ms")
+            )
         except ValueError as exc:
-            self._send_json(400, {"error": {"type": "invalid_deadline", "message": str(exc)}})
+            self._send_json(
+                400, {"error": {"type": "invalid_deadline", "message": str(exc)}}
+            )
             return
 
         config = self.server.gateway_config
@@ -419,7 +420,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self._send_json(503, {"error": "multi-upstream mode is not enabled"})
             return
 
-        name = path[len(prefix):]
+        name = path[len(prefix) :]
         try:
             self.server.replica_registry.unregister(name)
         except KeyError:
@@ -487,9 +488,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 capabilities=frozenset(
                     str(item) for item in (payload.get("capabilities") or [])
                 ),
-                models=frozenset(
-                    str(item) for item in (payload.get("models") or [])
-                ),
+                models=frozenset(str(item) for item in (payload.get("models") or [])),
                 cost_per_token=float(payload.get("cost_per_token") or 0.0),
                 total_kv_blocks=int(payload.get("total_kv_blocks") or 0),
             )
@@ -510,7 +509,9 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
         self._send_json(200, {"registered": spec.name})
 
-    def _handle_direct(self, payload: dict[str, Any], priority: int, estimate: int) -> None:
+    def _handle_direct(
+        self, payload: dict[str, Any], priority: int, estimate: int
+    ) -> None:
         """MVP 语义：准入不过就 429，不排队。"""
         free_blocks = self.server.metrics.free_kv_blocks()
 
@@ -606,8 +607,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
             readable, _, _ = select.select([self.connection], [], [], 0)
             if not readable:
                 return False
-            # MSG_PEEK = 只看不取；如果客户端只是发了多余数据，
-            # 这里会返回非空，不会误判成断开。
+            # MSG_PEEK 只读不消费：客户端发来多余数据时这里返回非空，不会误判为断开。
             return self.connection.recv(1, socket.MSG_PEEK) == b""
         except (OSError, ValueError):
             # socket 已关闭/被替换：按"断开"处理，避免请求继续占队列。
@@ -643,12 +643,17 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self._forward(payload, base_url=base_url)
             ok = True
         except (BrokenPipeError, ConnectionResetError):
-            # 客户端先断了：上游的 with 会自动关闭连接，这里只记失败。
+            # 客户端已断开：with 会自动关闭上游连接，这里只记失败。
             pass
         except Exception as exc:  # noqa: BLE001 —— 网关必须兜住，不能把服务线程带崩
             self._send_json(
                 502,
-                {"error": {"type": "upstream_error", "message": f"{type(exc).__name__}: {exc}"}},
+                {
+                    "error": {
+                        "type": "upstream_error",
+                        "message": f"{type(exc).__name__}: {exc}",
+                    }
+                },
             )
         finally:
             # 只有成功转发才记录前缀亲和：失败请求可能根本没到模型，
@@ -671,17 +676,23 @@ class GatewayHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length > 0 else b""
         if not raw:
-            self._send_json(400, {"error": {"type": "invalid_json", "message": "空请求体"}})
+            self._send_json(
+                400, {"error": {"type": "invalid_json", "message": "空请求体"}}
+            )
             return None
 
         try:
             payload = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            self._send_json(400, {"error": {"type": "invalid_json", "message": str(exc)}})
+            self._send_json(
+                400, {"error": {"type": "invalid_json", "message": str(exc)}}
+            )
             return None
 
         if not isinstance(payload, dict):
-            self._send_json(400, {"error": {"type": "invalid_json", "message": "顶层必须是对象"}})
+            self._send_json(
+                400, {"error": {"type": "invalid_json", "message": "顶层必须是对象"}}
+            )
             return None
 
         return payload
@@ -720,7 +731,9 @@ class GatewayHandler(BaseHTTPRequestHandler):
         retry_s = max(1, math.ceil(retry_ms / 1000.0))
         # 取消/超时/停机不是"过载"，返回 503 比 429 更准确；
         # 调用方对 503 的处理通常是"换实例/稍后重试"，对 429 是"降速"。
-        status = 503 if decision.reason in ("shutting_down", "cancelled", "timeout") else 429
+        status = (
+            503 if decision.reason in ("shutting_down", "cancelled", "timeout") else 429
+        )
         self._send_json(
             status,
             {
@@ -810,7 +823,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 lines.append(f'hive_queue_rejected_total{{reason="{reason}"}} {count}')
 
         for error in metrics.get("errors") or []:
-            # 错误只放最后一条，避免 /metrics 被长错误刷屏。
+            # 错误只保留最后一条，防止 /metrics 被长错误淹没。
             lines.append(f"# hive_metrics_error {error}")
 
         self._send_text(200, "\n".join(lines) + "\n")
@@ -844,12 +857,18 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
         headers_sent = False
         try:
-            with urllib.request.urlopen(request, timeout=config.upstream_timeout_s) as upstream:
+            with urllib.request.urlopen(
+                request, timeout=config.upstream_timeout_s
+            ) as upstream:
                 self.send_response(upstream.status)
 
                 # 透传上游头，但去掉会与"逐行写 + close"冲突的三个。
                 for key, value in upstream.headers.items():
-                    if key.lower() in ("content-length", "transfer-encoding", "connection"):
+                    if key.lower() in (
+                        "content-length",
+                        "transfer-encoding",
+                        "connection",
+                    ):
                         continue
                     self.send_header(key, value)
                 self.send_header("Connection", "close")
@@ -984,8 +1003,7 @@ class GatewayServer(ThreadingHTTPServer):
             return
 
         specs = [
-            self.replica_registry.get(name)
-            for name in self.replica_registry.names()
+            self.replica_registry.get(name) for name in self.replica_registry.names()
         ]
         save_replicas(self.replicas_file, specs)
 
@@ -1049,13 +1067,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-inflight-batch", type=int, default=0)
     parser.add_argument("--rate-per-s", type=float, default=32.0)
     parser.add_argument("--burst", type=float, default=64.0)
-    parser.add_argument("--queue", action="store_true", help="启用网关内排队（默认直接 429）")
+    parser.add_argument(
+        "--queue", action="store_true", help="启用网关内排队（默认直接 429）"
+    )
     parser.add_argument("--queue-max-wait-ms", type=float, default=30000.0)
     parser.add_argument("--queue-estimated-service-s", type=float, default=12.0)
     parser.add_argument("--queue-dispatch-interval-ms", type=float, default=5.0)
     parser.add_argument("--queue-max-depth", type=int, default=256)
     parser.add_argument("--replicas-json", help="副本列表 JSON；提供后启用多上游路由")
-    parser.add_argument("--multi-upstream", action="store_true", help="启用多上游（可从 /admin/replicas 动态注册）")
+    parser.add_argument(
+        "--multi-upstream",
+        action="store_true",
+        help="启用多上游（可从 /admin/replicas 动态注册）",
+    )
     parser.add_argument("--replica-metrics-interval-s", type=float, default=0.5)
     parser.add_argument("--replica-failure-threshold", type=int, default=3)
     args = parser.parse_args(argv)
@@ -1095,7 +1119,9 @@ def main(argv: list[str] | None = None) -> int:
     host, port = server.server_address[:2]
     print(f"hive gateway listening on http://{host}:{port}")
     if replicas:
-        print(f"replicas: {len(replicas)} ({', '.join(spec.name for spec in replicas)})")
+        print(
+            f"replicas: {len(replicas)} ({', '.join(spec.name for spec in replicas)})"
+        )
     else:
         print(f"upstream: {config.upstream_base_url}")
     print(f"queue: {'on' if config.enable_queue else 'off'}")

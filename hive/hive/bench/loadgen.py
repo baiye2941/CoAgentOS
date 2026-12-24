@@ -1,78 +1,48 @@
-"""M0 基线压测器：测出单个推理端点（vLLM / Ollama / 任意 OpenAI 兼容服务）的真实能力。
+"""M0 基线压测器：测量单个推理端点（vLLM / Ollama / 任意 OpenAI 兼容服务）的真实能力。
+在编写调度器之前，用统一口径量出端点的 TTFT 拐点、TPOT 和可承受并发，为调度器目标值提供依据。
+仅使用标准库（urllib / threading / json 等），服务端指标采样复用同包的 metrics.py。
 
-为什么需要它
-------------
-调研稿里的所有目标值（并发 16、P95 延迟、KV 命中率）都是假设。
-在写调度器之前，必须先用同一把尺子量出：
-
-    1. 单卡 8B 在多大并发下开始排队（TTFT 拐点）；
-    2. 每个 token 的平均耗时（TPOT），以及它随 batch 变大如何变化；
-    3. 端点实际能承受多少并发（再往上只会增加延迟，不增加吞吐）。
-
-这个脚本支持两种到达模型：
-
-    closed   固定并发数，一个请求完成后再发下一个。回答"端点最多能同时服务多少"。
-    poisson  按到达率发请求，允许客户端排队。回答"真实流量突然打进来会怎样"。
-
-M0 第一轮只用 closed；poisson 和 warmup 是为第二轮诊断加的，因为第一轮发现
-"闭环 + 固定输出长度"会让所有 worker 同起同落，TTFT 变成同步波 prefill，
-不能代表稳态延迟。
+到达模型
+--------
+closed    固定并发，一个请求完成后补发下一个，测端点的最大有效并发。
+poisson   按到达率发请求、允许客户端排队，模拟真实流量下的表现。
 
 指标口径
 --------
-    TTFT  从发出请求到收到第一个非空 content 片段的时间（毫秒）。
-          非流式模式下无法拆分，记作总耗时，报告中会标注。
-    TPOT  首 token 之后，平均每个输出 token 的耗时（毫秒）。
-          公式：(总耗时 - TTFT) / (completion_tokens - 1)。
-    Goodput
-          成功且满足 SLO 的请求数。默认只看 TTFT；配置 --slo-e2e-ms /
-          --slo-tpot-ms 后还会要求总延迟和 TPOT 达标。
-    Dead-work tokens
-          已经生成、但因为错过 SLO 而"白做"的输出 token 数。
-          这是准入控制真正要消灭的浪费。
-
-依赖
-----
-只用标准库（urllib / threading / json / random / os）。GPU 机器上往往不方便装新包，
-少一个依赖就少一次"pip 装不上"的阻塞。vLLM 指标采样复用同包的 metrics.py，
-它同样只用标准库。
+TTFT  从发出请求到收到第一个非空 content 片段的时间（毫秒）；
+      非流式模式下无法拆分，记作总耗时，报告中会标注。
+TPOT  首 token 之后平均每输出 token 的耗时（毫秒）。
+      公式：(总耗时 - TTFT) / (completion_tokens - 1)。
+Goodput  成功且满足 SLO 的请求数。默认只看 TTFT；配置 --slo-e2e-ms /
+      --slo-tpot-ms 后还要求总延迟和 TPOT 达标。
+Dead-work tokens  已生成但因错过 SLO 而浪费的输出 token 数，
+      是准入控制要消除的主要浪费。
 """
 
 from __future__ import annotations
 
-# argparse：标准库的命令行参数解析，把 --concurrency 这类参数变成 Python 变量。
 import argparse
-# itertools.count：生成 0,1,2,... 的无限计数器，多个线程共用一个就能"领号"。
 import itertools
-# json：请求体编码、响应解析、报告落盘都靠它。
 import json
-# os：只用来在写 --output / --raw-out 前创建父目录。
 import os
-# random：输出长度采样和泊松到达间隔。测试里传固定 seed 就能复现。
 import random
-# threading：只用一把锁保护结果列表和计数器。
-#   为什么不用 asyncio：压测器要尽量少引入变量，线程模型和真实 agent 的
-#   同步调用方式一致，测出来的数字更接近生产。
+
+# 只用一把锁保护结果列表和计数器。线程模型与真实 agent 的同步调用方式一致，
+# 测出的数字更接近生产；不用 asyncio 是为了减少压测器引入的变量。
 import threading
-# time.perf_counter：单调时钟，不受系统时间调整影响，用来算延迟。
 import time
-# urllib.error / urllib.request：标准库 HTTP 客户端。
-#   不用 requests：M0 要求零第三方依赖；流式读取用 urlopen 返回的对象即可。
+
+# 不用 requests：M0 要求零第三方依赖，流式读取用 urlopen 返回的对象即可。
 import urllib.error
 import urllib.request
-# ThreadPoolExecutor：固定大小的线程池，正好对应"固定并发"的压测模型。
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-# dataclass：自动生成 __init__/__repr__，让配置和结果类只写字段不写样板代码。
 from dataclasses import asdict, dataclass, field
-# Any：表示"这里可以是任意类型"，主要用在 JSON 解析出来的字典上。
-# Callable：表示"可以被调用（带括号执行）的对象"，用来注解 on_result 回调。
-from typing import Any, Callable
+from typing import Any
 
-# summarize 负责分位数；拆在 stats.py 里，方便单独测试算法。
-from hive.bench.stats import summarize
-# MetricsSampler / make_url_fetcher：从 vLLM 的 /metrics 抓服务端指标。
-#   拆在 metrics.py 里：解析文本和线程采样都能离线测试，loadgen 只负责接线。
+# 服务端指标采样拆在 metrics.py，loadgen 只负责接线。
 from hive.bench.metrics import MetricsSampler, make_url_fetcher
+from hive.bench.stats import summarize
 
 # ── 默认值：改之前先想清楚影响的报告口径 ──────────────────────────────
 
@@ -86,24 +56,19 @@ DEFAULT_TIMEOUT_S = 120.0
 
 DEFAULT_SLO_TTFT_MS = 2000.0
 """M0 的默认 SLO：首 token 2 秒内算"可接受"。
-依据是交互式 agent 的常见体感阈值，不是官方标准；报告里要写明这一行。"""
+依据是交互式 agent 的常见体感阈值，非官方标准。"""
 
 DEFAULT_WARMUP = 8
-"""默认预热请求数。
-
-为什么需要预热：
-    第一次请求会触发 CUDA graph 捕获、Triton autotune、前缀缓存填充；
-    把这些成本算进 P95，会让第一个并发点看起来异常慢。
-    8 个是经验值：足够覆盖编译/缓存，又不会让每个点多跑太久。"""
+"""默认预热请求数。第一次请求会触发 CUDA graph 捕获、Triton autotune、
+前缀缓存填充；把这些成本算进 P95 会让第一个并发点异常慢。
+8 个是经验值：足够覆盖编译/缓存，又不会让每个并发点多跑太久。"""
 
 
 @dataclass(frozen=True)
 class LoadConfig:
     """一次压测的全部参数。
 
-    frozen=True 表示实例创建后字段不能改。
-    为什么冻结：压测结果必须能追溯到"当时用的什么配置"，
-    如果跑到一半有人改了并发数，报告就失去意义。
+    实例冻结（frozen）保证配置不被中途修改，结果可追溯到确切参数。
 
     字段说明
     --------
@@ -128,8 +93,8 @@ class LoadConfig:
         Goodput 的 TTFT 阈值（毫秒）。
     slo_e2e_ms : float
         总延迟 SLO（毫秒）；0 表示不启用。
-        为什么需要它：TTFT 达标不代表一次 agent 调用可用，600 token 的输出
-        可能 TTFT 只有 1s、总延迟却 50s。只看 TTFT 会高估 goodput。
+        TTFT 达标不代表整次调用可用：600 token 的输出可能 TTFT 仅 1s、
+        总延迟 50s；只看 TTFT 会高估 goodput。
     slo_tpot_ms : float
         TPOT SLO（毫秒/token）；0 表示不启用。用来排除"首 token 快、后面吐字极慢"。
     stream : bool
@@ -143,7 +108,7 @@ class LoadConfig:
         预热请求数，不计入统计；0 表示不预热。
     output_len_min / output_len_max : int
         每个请求的 max_tokens 采样范围（闭区间）。两者都为 0 时用 max_tokens。
-        为什么随机：固定输出长度会让闭环压测变成"同步波"，
+        随机化原因：固定输出长度会让闭环压测变成同步波，
         c 个 worker 同起同落，TTFT 测到的是整波 prefill，不是稳态。
     prefix_chars : int
         共享前缀的字符数；>0 时用它替代 prompt_chars 生成前缀。
@@ -192,9 +157,7 @@ class LoadConfig:
     def validate(self) -> None:
         """检查参数是否自相矛盾，不合法直接抛 ValueError。
 
-        为什么不在 __post_init__ 里校验：
-            frozen dataclass 的 __post_init__ 也能做，但测试里想构造
-            "故意非法的配置"来验证报错，显式调用更容易控制时机。
+        不在 __post_init__ 校验：测试需要构造故意非法的配置并控制校验时机。
         """
         if not self.model:
             raise ValueError("必须指定模型名（--model）")
@@ -215,8 +178,10 @@ class LoadConfig:
         if self.output_len_min < 0 or self.output_len_max < 0:
             raise ValueError("output_len_min/max 不能为负")
         if (self.output_len_min == 0) != (self.output_len_max == 0):
-            # 只填一个等于"半个配置"：调用方以为自己限制了长度，实际没生效。
-            raise ValueError("output_len_min 和 output_len_max 必须同时为 0，或同时 > 0")
+            # 只填一个会导致限制看似生效、实际无效。
+            raise ValueError(
+                "output_len_min 和 output_len_max 必须同时为 0，或同时 > 0"
+            )
         if self.output_len_min > 0 and self.output_len_min > self.output_len_max:
             raise ValueError("output_len_min 不能大于 output_len_max")
         if self.prefix_chars < 0 or self.unique_tail_chars < 0:
@@ -252,7 +217,7 @@ class RequestResult:
     error : str
         失败原因，成功时为空串。
     index : int
-        请求序号（0 开始）。闭环压测里用于定位"第几个请求慢"。
+        请求序号（0 开始），用于在闭环压测中定位慢请求。
     scheduled_at_ms : float
         计划发出时刻，相对本次 phase 起点（毫秒）。
     started_at_ms : float
@@ -293,7 +258,7 @@ class LoadReport:
     summary : dict
         汇总指标，键见 run_load 里的构造。
     errors : list[str]
-        前 5 条错误样例。全量错误太多，报告里只留"能定位问题"的几条。
+        前 5 条错误样例；全量错误只保留能定位问题的少量样本。
     metrics : dict | None
         vLLM `/metrics` 的窗口汇总；没有配置 --metrics-url 时为 None。
     """
@@ -324,7 +289,7 @@ def build_prompt(chars: int) -> str:
     str
         可直接放进 messages 的文本。
 
-    为什么不做精确 token 控制：
+    不做精确 token 控制的原因：
         精确分词需要加载模型 tokenizer（几百 MB），而 M0 只需要
         "不同并发下输入规模一致"；字符数一致已经足够做横向对比。
     """
@@ -335,8 +300,7 @@ def build_prompt(chars: int) -> str:
     repeat = chars // len(_PROMPT_UNIT) + 1
     text = _PROMPT_UNIT * repeat
 
-    # 注释：切片 text[:chars] 会截断在字符边界，中文不会被切坏，
-    # 因为 Python 的 str 按 Unicode 码点索引，不是按字节。
+    # 按 Unicode 码点切片，不会截断半个汉字。
     return text[:chars]
 
 
@@ -365,7 +329,7 @@ def _unique_tail(index: int, chars: int) -> str:
 
     marker = f"req{index:06d}-"
     if len(marker) >= chars:
-        # 极端短尾：只能截断；文档里已提醒不要这么用。
+        # 尾部过短时只能截断，序号信息可能丢失。
         return marker[:chars]
     # 用"甲"补齐到目标长度；中文在 Qwen tokenizer 里通常 1 字 ≈ 1 token。
     return marker + "甲" * (chars - len(marker))
@@ -408,7 +372,7 @@ def sample_max_tokens(cfg: LoadConfig, rng: random.Random) -> int:
     int
         本次请求的 max_tokens。范围都配 0 时返回 cfg.max_tokens。
 
-    为什么在启动线程前预生成：
+    线程启动前预生成的原因：
         random.Random 不是线程安全的；多个 worker 同时调 randint 会让结果
         依赖调度顺序，seed 也就失去复现意义。预生成成列表后 worker 只读。
     """
@@ -470,11 +434,10 @@ def _http_post_json(url: str, payload: dict[str, Any], api_key: str, timeout_s: 
         method="POST",
         headers={
             "Content-Type": "application/json",
-            # Authorization 用 Bearer 方案，是 OpenAI 兼容接口的事实标准。
             "Authorization": f"Bearer {api_key}",
         },
     )
-    # urlopen 的 timeout 同时作用于连接和每次读；返回的对象支持 readline()。
+    # timeout 同时作用于连接和每次读。
     return urllib.request.urlopen(request, timeout=timeout_s)
 
 
@@ -491,23 +454,23 @@ def _iter_sse_objects(response):
     dict
         每一条以 "data: " 开头的 JSON；"[DONE]" 不产出，直接结束循环。
 
-    为什么用生成器（yield）而不是一次性返回列表：
+    用生成器而非一次性返回列表：
         流式响应的价值就是"边收边处理"；先读完再解析会把 TTFT 测成总耗时。
         yield 每次只交出一个对象，调用方立刻能记录首 token 时间。
     """
     while True:
-        # readline 读一行（以 \n 结尾）；连接关闭时返回 b""。
+        # 连接关闭时 readline 返回 b""，以此结束循环。
         raw = response.readline()
         if not raw:
             break
 
-        # errors="replace"：宁可把异常字节替换掉，也不要因为编码问题让整次压测失败。
+        # errors="replace"：编码问题不应导致整次压测失败。
         line = raw.decode("utf-8", errors="replace").strip()
         if not line or not line.startswith("data:"):
             # SSE 还可能有 event:/id:/注释行，本脚本不需要，统一跳过。
             continue
 
-        payload = line[len("data:"):].strip()
+        payload = line[len("data:") :].strip()
         if payload == "[DONE]":
             break
 
@@ -589,9 +552,8 @@ def one_request(
     RequestResult
         成功或失败的结果；本函数不抛异常。
 
-    为什么所有异常都在这里吃掉：
-        压测里个别请求失败是正常现象（限流、超时），
-        让它冒泡会中断整个线程池，剩下的样本就没了。
+    个别请求失败属正常现象（限流、超时）；异常若向上传播会中断
+        线程池，丢失剩余样本。
     """
     actual_max_tokens = cfg.max_tokens if max_tokens is None else max_tokens
     started = time.perf_counter()
@@ -600,9 +562,7 @@ def one_request(
     if scheduled_at is None:
         scheduled_at = started
 
-    # 这一组字段每个 return 都要带，先算一次。
-    # 调用时用 **common 展开：等价于逐个写 index=...、phase=...，
-    # 好处是新增字段只改一处，不会漏掉某个 return 分支。
+    # 各 return 分支共用的字段，集中构造，新增字段只改一处。
     common = {
         "index": index,
         "max_tokens": actual_max_tokens,
@@ -611,7 +571,6 @@ def one_request(
         "scheduled_at_ms": (scheduled_at - run_started) * 1000.0,
     }
 
-    # f-string：把变量直接嵌进字符串。这里拼 /chat/completions 路径。
     url = f"{cfg.base_url.rstrip('/')}/chat/completions"
 
     payload: dict[str, Any] = {
@@ -647,7 +606,9 @@ def one_request(
                 text = ""
                 choices = body.get("choices") or []
                 if choices:
-                    text = ((choices[0] or {}).get("message") or {}).get("content") or ""
+                    text = ((choices[0] or {}).get("message") or {}).get(
+                        "content"
+                    ) or ""
                 completion_tokens = int(usage.get("completion_tokens") or 0)
                 prompt_tokens = int(usage.get("prompt_tokens") or 0)
                 token_source = "usage" if completion_tokens else "estimated"
@@ -678,7 +639,9 @@ def one_request(
                 usage = obj.get("usage") or {}
                 if usage:
                     # 以服务端最后给出的 usage 为准，它会覆盖之前的估算。
-                    completion_tokens = int(usage.get("completion_tokens") or completion_tokens)
+                    completion_tokens = int(
+                        usage.get("completion_tokens") or completion_tokens
+                    )
                     prompt_tokens = int(usage.get("prompt_tokens") or prompt_tokens)
                     token_source = "usage"
 
@@ -717,7 +680,9 @@ def one_request(
         prompt_tokens = max(1, len(prompt) // 2)
 
     total_ms = (ended - started) * 1000.0
-    ttft_ms = ((first_token_at - started) * 1000.0) if first_token_at is not None else None
+    ttft_ms = (
+        ((first_token_at - started) * 1000.0) if first_token_at is not None else None
+    )
 
     return RequestResult(
         ok=True,
@@ -743,7 +708,7 @@ def _tpot_ms(result: RequestResult) -> float | None:
     float | None
         毫秒/token；首 token 缺失或输出不足 2 个 token 时返回 None。
 
-    为什么用 (n-1) 而不是 n：
+    用 (n-1) 而非 n：
         第一个 token 的耗时已经算进 TTFT 了，再除一次会把它重复计入。
     """
     if not result.ok or result.ttft_ms is None:
@@ -838,7 +803,6 @@ def _run_phase(
             on_result(result)
 
     def execute(index: int, scheduled_at: float) -> None:
-        """真正发一个请求。"""
         prompt = build_prompt_for_request(cfg, index)
         result = one_request(
             cfg,
@@ -855,26 +819,24 @@ def _run_phase(
         counter = itertools.count()
 
         def worker() -> None:
-            """领号 → 发请求 → 记录；没有号了就退出。"""
             while True:
-                # 注释：next(counter) 在 CPython 里是原子的，但"读号 + 判断越界 + 记录"不是，
-                # 所以用锁包住整个领号区间，避免多个线程拿到同一个序号。
+                # next(counter) 在 CPython 中是原子的，但领号与越界判断不是；
+                # 用锁包住领号区间，避免多个线程拿到同一序号。
                 with lock:
                     index = next(counter)
                     if index >= count:
                         return
-                # 闭环模式下"计划时刻"就是拿号时刻，客户端排队约等于 0。
+                # 闭环模式下计划时刻即拿号时刻，客户端排队近似为 0。
                 execute(index, time.perf_counter())
 
         with ThreadPoolExecutor(max_workers=cfg.concurrency) as pool:
-            # with 会在代码块结束时调用 shutdown(wait=True)，保证所有线程收尾后再统计。
-            # 提交 concurrency 个 worker；每个 worker 自己循环领号。
+            # 退出 with 时 shutdown(wait=True)，保证所有 worker 收尾后再统计。
             list(pool.map(lambda _: worker(), range(cfg.concurrency)))
 
         return results
 
     # ── poisson：主线程按指数间隔提交，线程池负责并发 ──
-    # 指数分布是泊松过程的事件间隔；rate 越大，请求越密。
+    # 泊松过程的到达间隔服从指数分布，rate 越大请求越密。
     # 用独立的 Random 和种子偏移 104729（一个素数），避免与 token_plan 的
     # 随机序列耦合：改输出长度配置不应该改变到达时刻。
     arrival_rng = random.Random(cfg.seed + 104729)
@@ -894,7 +856,7 @@ def _run_phase(
                 time.sleep(delay)
             futures.append(pool.submit(execute, index, planned_at))
 
-        # 等所有请求结束，异常会在这里抛出（one_request 本身已兜住）。
+        # 等待所有请求结束（one_request 已兜住请求级异常）。
         for future in futures:
             future.result()
 
@@ -929,14 +891,14 @@ def run_load(
     如果到达率超过处理能力，请求会先在客户端线程池排队，
     这段等待由 client_wait_ms 单独统计，不会混进 TTFT。
 
-    为什么预热和测量分开跑：
+    预热与测量分开跑的原因：
         预热要触发的 CUDA graph / 前缀缓存是"第一次才有"的成本；
         混在一起会让 P95 被前几个样本拉高，而且不同并发点被拉高的幅度不同。
     """
     cfg.validate()
 
-    # 预热：结果不参与统计，但仍然通过 on_result 交给 raw JSONL，
-    # 这样排查"预热为什么失败"时还能看到原始错误。
+    # 预热结果不参与统计，但仍通过 on_result 写入 raw JSONL，
+    # 保留原始错误便于排查。
     warmup_results: list[RequestResult] = []
     if cfg.warmup > 0:
         warmup_plan = _make_token_plan(cfg, cfg.warmup, seed_offset=0)
@@ -959,7 +921,7 @@ def run_load(
         measured = _run_phase(cfg, cfg.requests, "measured", measured_plan, on_result)
         wall_s = time.perf_counter() - started
     finally:
-        # 即使压测中途抛异常，也要停掉采样线程，不能把进程吊住。
+        # 即使压测中途抛异常，也要停掉采样线程，避免阻塞进程退出。
         if sampler is not None:
             sampler.stop()
 
@@ -995,7 +957,9 @@ def run_load(
         "goodput_rate": len(good_ttft) / cfg.requests if cfg.requests else 0.0,
         "goodput_e2e": None if good_e2e is None else len(good_e2e),
         "goodput_rate_e2e": (
-            None if good_e2e is None or not cfg.requests else len(good_e2e) / cfg.requests
+            None
+            if good_e2e is None or not cfg.requests
+            else len(good_e2e) / cfg.requests
         ),
         "goodput_all": len(good_all),
         "goodput_rate_all": len(good_all) / cfg.requests if cfg.requests else 0.0,
@@ -1012,7 +976,7 @@ def run_load(
         # 吞吐按"输出 token / 墙钟秒"算；输入 token 单独列，方便算成本。
         "output_tokens_per_s": (completion_tokens / wall_s) if wall_s > 0 else 0.0,
         "requests_per_s": (len(ok_results) / wall_s) if wall_s > 0 else 0.0,
-        # token 来源只要有一条是估算，就整体标 estimated，避免报告"看起来精确"。
+        # 任一样本为估算即整体标 estimated，避免误报为精确值。
         "token_source": (
             "usage"
             if ok_results and all(r.token_source == "usage" for r in ok_results)
@@ -1151,13 +1115,11 @@ def _ensure_parent(path: str) -> None:
     path : str
         目标文件路径；没有父目录（例如 "out.json"）时什么都不做。
 
-    为什么要它：
-        `--output runs/m0/c1.json` 在 runs/m0 不存在时会 FileNotFoundError；
-        压测跑了十几分钟才在最后一步失败，很浪费。
+    缺少父目录时 --output runs/m0/c1.json 会抛 FileNotFoundError，
+        压测可能已运行很久，不应在写报告时因目录缺失而失败。
     """
     parent = os.path.dirname(os.path.abspath(path))
     if parent:
-        # exist_ok=True：目录已经存在时不报错，正好符合"确保存在"的语义。
         os.makedirs(parent, exist_ok=True)
 
 
@@ -1178,30 +1140,85 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="M0 基线压测：测 TTFT / TPOT / 吞吐 / 多 SLO Goodput",
     )
-    parser.add_argument("--base-url", default=DEFAULT_BASE_URL, help="OpenAI 兼容根地址，含 /v1")
+    parser.add_argument(
+        "--base-url", default=DEFAULT_BASE_URL, help="OpenAI 兼容根地址，含 /v1"
+    )
     parser.add_argument("--model", required=True, help="模型名，必须与服务端一致")
-    parser.add_argument("--api-key", default="EMPTY", help="Bearer token；本地服务随便填")
+    parser.add_argument(
+        "--api-key", default="EMPTY", help="Bearer token；本地服务随便填"
+    )
     parser.add_argument("--concurrency", type=int, default=4, help="并发请求数")
     parser.add_argument("--requests", type=int, default=16, help="总请求数")
-    parser.add_argument("--max-tokens", type=int, default=128, help="每次生成的最大 token 数")
-    parser.add_argument("--prompt-chars", type=int, default=800, help="输入提示词字符数（近似）")
-    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S, help="单次 HTTP 超时（秒）")
-    parser.add_argument("--slo-ttft-ms", type=float, default=DEFAULT_SLO_TTFT_MS, help="TTFT SLO（毫秒）")
-    parser.add_argument("--slo-e2e-ms", type=float, default=0.0, help="总延迟 SLO（毫秒）；0 关闭")
-    parser.add_argument("--slo-tpot-ms", type=float, default=0.0, help="TPOT SLO（毫秒/token）；0 关闭")
-    parser.add_argument("--no-stream", action="store_true", help="关闭流式（TTFT 将退化为总耗时）")
-    parser.add_argument("--no-usage", action="store_true", help="不请求 usage（兼容不支持的后端）")
-    parser.add_argument("--temperature", type=float, default=0.0, help="采样温度，压测建议 0")
-    parser.add_argument("--warmup", type=int, default=DEFAULT_WARMUP, help="预热请求数，不计入统计")
-    parser.add_argument("--output-len-min", type=int, default=0, help="输出长度采样下界；0 表示固定用 max_tokens")
-    parser.add_argument("--output-len-max", type=int, default=0, help="输出长度采样上界；0 表示固定用 max_tokens")
-    parser.add_argument("--prefix-chars", type=int, default=0, help="共享前缀字符数；0 表示用 prompt-chars")
-    parser.add_argument("--unique-tail-chars", type=int, default=0, help="每请求唯一尾部字符数；0 表示不加")
-    parser.add_argument("--arrival", choices=("closed", "poisson"), default="closed", help="到达模型")
-    parser.add_argument("--rate", type=float, default=0.0, help="poisson 到达率（req/s）")
+    parser.add_argument(
+        "--max-tokens", type=int, default=128, help="每次生成的最大 token 数"
+    )
+    parser.add_argument(
+        "--prompt-chars", type=int, default=800, help="输入提示词字符数（近似）"
+    )
+    parser.add_argument(
+        "--timeout", type=float, default=DEFAULT_TIMEOUT_S, help="单次 HTTP 超时（秒）"
+    )
+    parser.add_argument(
+        "--slo-ttft-ms",
+        type=float,
+        default=DEFAULT_SLO_TTFT_MS,
+        help="TTFT SLO（毫秒）",
+    )
+    parser.add_argument(
+        "--slo-e2e-ms", type=float, default=0.0, help="总延迟 SLO（毫秒）；0 关闭"
+    )
+    parser.add_argument(
+        "--slo-tpot-ms", type=float, default=0.0, help="TPOT SLO（毫秒/token）；0 关闭"
+    )
+    parser.add_argument(
+        "--no-stream", action="store_true", help="关闭流式（TTFT 将退化为总耗时）"
+    )
+    parser.add_argument(
+        "--no-usage", action="store_true", help="不请求 usage（兼容不支持的后端）"
+    )
+    parser.add_argument(
+        "--temperature", type=float, default=0.0, help="采样温度，压测建议 0"
+    )
+    parser.add_argument(
+        "--warmup", type=int, default=DEFAULT_WARMUP, help="预热请求数，不计入统计"
+    )
+    parser.add_argument(
+        "--output-len-min",
+        type=int,
+        default=0,
+        help="输出长度采样下界；0 表示固定用 max_tokens",
+    )
+    parser.add_argument(
+        "--output-len-max",
+        type=int,
+        default=0,
+        help="输出长度采样上界；0 表示固定用 max_tokens",
+    )
+    parser.add_argument(
+        "--prefix-chars",
+        type=int,
+        default=0,
+        help="共享前缀字符数；0 表示用 prompt-chars",
+    )
+    parser.add_argument(
+        "--unique-tail-chars",
+        type=int,
+        default=0,
+        help="每请求唯一尾部字符数；0 表示不加",
+    )
+    parser.add_argument(
+        "--arrival", choices=("closed", "poisson"), default="closed", help="到达模型"
+    )
+    parser.add_argument(
+        "--rate", type=float, default=0.0, help="poisson 到达率（req/s）"
+    )
     parser.add_argument("--seed", type=int, default=0, help="随机种子")
-    parser.add_argument("--metrics-url", default="", help="vLLM /metrics 地址；空表示不采样")
-    parser.add_argument("--metrics-interval-s", type=float, default=0.5, help="metrics 采样间隔（秒）")
+    parser.add_argument(
+        "--metrics-url", default="", help="vLLM /metrics 地址；空表示不采样"
+    )
+    parser.add_argument(
+        "--metrics-interval-s", type=float, default=0.5, help="metrics 采样间隔（秒）"
+    )
     parser.add_argument("--output", help="把 JSON 报告写到这个路径")
     parser.add_argument("--markdown", help="把 Markdown 报告写到这个路径")
     parser.add_argument("--raw-out", help="把每请求结果写成 JSONL（含 warmup）")
@@ -1274,6 +1291,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    # 只有直接 `python -m hive.bench.loadgen` 时才走这里；
-    # 被 import 时不会执行，测试才能安全地导入。
+    # 被 import 时不执行，测试可安全导入。
     raise SystemExit(main())

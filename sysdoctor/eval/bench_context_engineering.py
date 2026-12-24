@@ -15,11 +15,10 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import json
-import os
-from pathlib import Path
 import sys
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -27,17 +26,19 @@ SYSDOCTOR_ROOT = REPO_ROOT / "sysdoctor"
 if str(SYSDOCTOR_ROOT) not in sys.path:
     sys.path.insert(0, str(SYSDOCTOR_ROOT))
 
-from sysdoctor_core import llm as llm_mod  # noqa: E402
-from sysdoctor_core import prompts as prompts_mod  # noqa: E402
-from sysdoctor_core.base import AnalystAgent  # noqa: E402
-from sysdoctor_core.studio import sessions as sessions_mod  # noqa: E402
+from sysdoctor_core import llm as llm_mod
+from sysdoctor_core import prompts as prompts_mod
+from sysdoctor_core.base import AnalystAgent
+from sysdoctor_core.studio import sessions as sessions_mod
 
 BUDGETS = (1200, 2000, 3500, 6000)
 ANALYSTS = ("resource", "storage", "network", "log")
 
 
-def _legacy_blunt_render(task: dict[str, Any], data: dict[str, Any], max_chars: int) -> str:
-    """复刻 Round 4 之前的简单顺序截断逻辑（用于严格同口径 A/B）。"""
+def _legacy_blunt_render(
+    task: dict[str, Any], data: dict[str, Any], max_chars: int
+) -> str:
+    """复刻旧版简单顺序截断逻辑（用于严格同口径 A/B）。"""
     items = data.get("items")
     trimmed = data
     if isinstance(items, list):
@@ -61,9 +62,14 @@ def _legacy_blunt_render(task: dict[str, Any], data: dict[str, Any], max_chars: 
     )
 
 
-def _synthetic_tail_anomaly_payload(total_items: int = 25) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
+def _synthetic_tail_anomaly_payload(
+    total_items: int = 25,
+) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
     """构造 25 条探针数据，把 3 条真正异常放在末尾（#23–#25）考验截断召回率。"""
-    task = {"task_id": "t_resource", "question": "服务变慢偶尔 502，定位 CPU 与内存异常"}
+    task = {
+        "task_id": "t_resource",
+        "question": "服务变慢偶尔 502，定位 CPU 与内存异常",
+    }
     items: list[dict[str, Any]] = []
     for idx in range(1, total_items - 2):
         items.append(
@@ -138,7 +144,9 @@ def _recall(rendered_text: str, anomalies: list[str]) -> tuple[int, int, float]:
     return hit, total, round(hit / total, 4) if total else 1.0
 
 
-def _call_pack_context(task: dict[str, Any], data: dict[str, Any], max_chars: int) -> tuple[str, dict[str, Any], str]:
+def _call_pack_context(
+    task: dict[str, Any], data: dict[str, Any], max_chars: int
+) -> tuple[str, dict[str, Any], str]:
     """若 `AnalystAgent.pack_context` 已落地则直接调用；否则标注并回退到 `_render`。"""
     pack_fn = getattr(AnalystAgent, "pack_context", None)
     if callable(pack_fn):
@@ -167,8 +175,12 @@ def _bench_shared_prefix() -> dict[str, Any]:
             "chars": len(txt),
             "bytes": b_len,
             "shared_prefix_bytes": lcp_len,
-            "shared_prefix_byte_pct": round(lcp_len / b_len * 100.0, 2) if b_len else 0.0,
-            "shared_prefix_char_pct": round(lcp_chars / len(txt) * 100.0, 2) if txt else 0.0,
+            "shared_prefix_byte_pct": round(lcp_len / b_len * 100.0, 2)
+            if b_len
+            else 0.0,
+            "shared_prefix_char_pct": round(lcp_chars / len(txt) * 100.0, 2)
+            if txt
+            else 0.0,
         }
     return {
         "lcp_chars": lcp_chars,
@@ -186,7 +198,15 @@ def _bench_trajectory_compaction() -> dict[str, Any]:
             "content": (
                 "根因 rc1：demo-svc（proc:9005）CPU 占满 99.5%，挂载点 disk:/tmp/sysdoctor-composed-fault/mnt 使用率 100%，"
                 "端口 port:18080 存在 121 个 CLOSE_WAIT，且 log:t1 持续报错 89 次。\n"
-                + ("明细日志快照：" + ("composed-write failed /tmp/sysdoctor-composed-fault/mnt/data/blob " * 8) + "\n") * 6
+                + (
+                    "明细日志快照："
+                    + (
+                        "composed-write failed /tmp/sysdoctor-composed-fault/mnt/data/blob "
+                        * 8
+                    )
+                    + "\n"
+                )
+                * 6
             ),
         },
         {"role": "user", "content": "为什么这些现象会合并成一个根因？"},
@@ -207,7 +227,10 @@ def _bench_trajectory_compaction() -> dict[str, Any]:
             ),
         },
         {"role": "user", "content": "给我生成 logrotate 和检查脚本建议"},
-        {"role": "assistant", "content": "已生成沙盒补丁建议，请先校验沙盒后再人工审阅。"},
+        {
+            "role": "assistant",
+            "content": "已生成沙盒补丁建议，请先校验沙盒后再人工审阅。",
+        },
     ]
     raw_chars = sum(len(str(m.get("content") or "")) for m in messages)
     with_stats_fn = getattr(sessions_mod, "compact_trajectory_with_stats", None)
@@ -218,9 +241,15 @@ def _bench_trajectory_compaction() -> dict[str, Any]:
             "impl": "sessions.compact_trajectory_with_stats",
             "raw_chars": raw_chars,
             "compacted_chars": compacted_chars,
-            "saved_pct": round((raw_chars - compacted_chars) / raw_chars * 100.0, 2) if raw_chars else 0.0,
-            "raw_tokens_est": llm_mod._estimate_tokens("".join(str(m.get("content") or "") for m in messages)),
-            "compacted_tokens_est": llm_mod._estimate_tokens("".join(str(m.get("content") or "") for m in compacted)),
+            "saved_pct": round((raw_chars - compacted_chars) / raw_chars * 100.0, 2)
+            if raw_chars
+            else 0.0,
+            "raw_tokens_est": llm_mod._estimate_tokens(
+                "".join(str(m.get("content") or "") for m in messages)
+            ),
+            "compacted_tokens_est": llm_mod._estimate_tokens(
+                "".join(str(m.get("content") or "") for m in compacted)
+            ),
             "stats": stats,
         }
     compacted = sessions_mod.compact_trajectory(messages)
@@ -229,9 +258,15 @@ def _bench_trajectory_compaction() -> dict[str, Any]:
         "impl": "sessions.compact_trajectory",
         "raw_chars": raw_chars,
         "compacted_chars": compacted_chars,
-        "saved_pct": round((raw_chars - compacted_chars) / raw_chars * 100.0, 2) if raw_chars else 0.0,
-        "raw_tokens_est": llm_mod._estimate_tokens("".join(str(m.get("content") or "") for m in messages)),
-        "compacted_tokens_est": llm_mod._estimate_tokens("".join(str(m.get("content") or "") for m in compacted)),
+        "saved_pct": round((raw_chars - compacted_chars) / raw_chars * 100.0, 2)
+        if raw_chars
+        else 0.0,
+        "raw_tokens_est": llm_mod._estimate_tokens(
+            "".join(str(m.get("content") or "") for m in messages)
+        ),
+        "compacted_tokens_est": llm_mod._estimate_tokens(
+            "".join(str(m.get("content") or "") for m in compacted)
+        ),
         "stats": None,
     }
 
@@ -256,7 +291,9 @@ def _bench_archived_fixture() -> dict[str, Any] | None:
         "packed_chars": packed_chars,
         "raw_tokens_est": llm_mod._estimate_tokens(raw_text),
         "packed_tokens_est": llm_mod._estimate_tokens(packed_text),
-        "saved_pct": round((raw_chars - packed_chars) / raw_chars * 100.0, 2) if raw_chars else 0.0,
+        "saved_pct": round((raw_chars - packed_chars) / raw_chars * 100.0, 2)
+        if raw_chars
+        else 0.0,
         "anomaly_hits": hit,
         "anomaly_total": total,
         "anomaly_recall": rec,
@@ -275,7 +312,9 @@ def run_benchmark() -> dict[str, Any]:
     for budget in BUDGETS:
         legacy_text = _legacy_blunt_render(task, payload, max_chars=budget)
         l_hit, l_total, l_rec = _recall(legacy_text, anomalies)
-        packed_text, p_stats, pack_impl = _call_pack_context(task, payload, max_chars=budget)
+        packed_text, p_stats, pack_impl = _call_pack_context(
+            task, payload, max_chars=budget
+        )
         p_hit, p_total, p_rec = _recall(packed_text, anomalies)
         budget_rows.append(
             {
@@ -284,7 +323,9 @@ def run_benchmark() -> dict[str, Any]:
                 "legacy": {
                     "chars": len(legacy_text),
                     "tokens_est": llm_mod._estimate_tokens(legacy_text),
-                    "saved_pct": round((raw_chars - len(legacy_text)) / raw_chars * 100.0, 2),
+                    "saved_pct": round(
+                        (raw_chars - len(legacy_text)) / raw_chars * 100.0, 2
+                    ),
                     "anomaly_hits": l_hit,
                     "anomaly_total": l_total,
                     "anomaly_recall": l_rec,
@@ -292,7 +333,9 @@ def run_benchmark() -> dict[str, Any]:
                 "packed": {
                     "chars": len(packed_text),
                     "tokens_est": llm_mod._estimate_tokens(packed_text),
-                    "saved_pct": round((raw_chars - len(packed_text)) / raw_chars * 100.0, 2),
+                    "saved_pct": round(
+                        (raw_chars - len(packed_text)) / raw_chars * 100.0, 2
+                    ),
                     "anomaly_hits": p_hit,
                     "anomaly_total": p_total,
                     "anomaly_recall": p_rec,
@@ -357,7 +400,9 @@ def render_markdown(summary: dict[str, Any]) -> str:
         "|---|---:|---:|---:|",
     ]
     for name, st in sp["per_analyst"].items():
-        lines.append(f"| `{name}` | {st['chars']} | {st['bytes']} | **{st['shared_prefix_byte_pct']:.1f}%** |")
+        lines.append(
+            f"| `{name}` | {st['chars']} | {st['bytes']} | **{st['shared_prefix_byte_pct']:.1f}%** |"
+        )
     tc = summary["trajectory_compaction"]
     lines += [
         "",
@@ -387,7 +432,9 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     summary = run_benchmark()
-    (out_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (out_dir / "summary.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
     (out_dir / "summary.md").write_text(render_markdown(summary), encoding="utf-8")
 
     if args.json:
@@ -400,8 +447,12 @@ def main() -> int:
                 f"legacy recall={row['legacy']['anomaly_recall']:.0%} "
                 f"vs packed recall={row['packed']['anomaly_recall']:.0%} ({row['packed']['chars']} chars)"
             )
-        print(f"  shared KV prefix LCP: {summary['shared_kv_prefix']['lcp_bytes']} bytes")
-        print(f"  trajectory compaction saved: {summary['trajectory_compaction']['saved_pct']:.1f}%")
+        print(
+            f"  shared KV prefix LCP: {summary['shared_kv_prefix']['lcp_bytes']} bytes"
+        )
+        print(
+            f"  trajectory compaction saved: {summary['trajectory_compaction']['saved_pct']:.1f}%"
+        )
     return 0
 
 

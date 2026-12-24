@@ -6,11 +6,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from agents.storage_analyst.entry import StorageAnalyst   # noqa: E402
-from sysdoctor_core import base                           # noqa: E402
-from sysdoctor_core.bus import Msg                        # noqa: E402
-from sysdoctor_core.schemas import Findings, SeverityReport  # noqa: E402
-from tools.sysprobe import client                         # noqa: E402
+from agents.storage_analyst.entry import StorageAnalyst
+from sysdoctor_core import base
+from sysdoctor_core.bus import Msg
+from sysdoctor_core.schemas import Findings, SeverityReport
+from tools.sysprobe import client
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(_HERE, "fixtures", "sysprobe")
@@ -18,7 +18,12 @@ AGENT_DIR = os.path.join(os.path.dirname(_HERE), "agents", "storage_analyst")
 
 
 def _task(task_id: str = "t_disk") -> Msg:
-    return Msg("planner", "storage_analyst", "task", {"task_id": task_id, "focus": "重点看 /var"})
+    return Msg(
+        "planner",
+        "storage_analyst",
+        "task",
+        {"task_id": task_id, "focus": "重点看 /var"},
+    )
 
 
 def test_config_declares_entry_and_capability():
@@ -40,10 +45,17 @@ def test_agent_can_be_built_with_name_only():
 
 def test_model_only_scores_severity_and_code_expands_evidence(monkeypatch):
     monkeypatch.setattr(client, "REPLAY", FIXTURES)
-    monkeypatch.setattr(base, "chat_json", lambda *args, **kwargs: SeverityReport(severities=["high", "medium"]))
+    monkeypatch.setattr(
+        base,
+        "chat_json",
+        lambda *args, **kwargs: SeverityReport(severities=["high", "medium"]),
+    )
     out = StorageAnalyst("storage_analyst").handle(_task())
     assert out["status"] == "ok"
-    assert [item["evidence"] for item in out["findings"]] == [["disk:/var"], ["disk:/boot"]]
+    assert [item["evidence"] for item in out["findings"]] == [
+        ["disk:/var"],
+        ["disk:/boot"],
+    ]
     assert [item["severity"] for item in out["findings"]] == ["high", "medium"]
     assert out["findings"][0]["title"] == "/var 空间使用率异常"
 
@@ -84,7 +96,11 @@ def test_probe_error_does_not_call_model(tmp_path, monkeypatch):
 
 def test_run_wraps_task_input_as_task_message(monkeypatch):
     monkeypatch.setattr(client, "REPLAY", FIXTURES)
-    monkeypatch.setattr(base, "chat_json", lambda *args, **kwargs: SeverityReport(severities=["medium", "high"]))
+    monkeypatch.setattr(
+        base,
+        "chat_json",
+        lambda *args, **kwargs: SeverityReport(severities=["medium", "high"]),
+    )
     out = StorageAnalyst("storage_analyst").run("看看磁盘")
     assert out["status"] == "ok"
     assert out["findings"][0]["evidence"] == ["disk:/var"]
@@ -94,7 +110,9 @@ def test_many_anomalies_are_bounded_and_marked(monkeypatch):
     ids = [f"log:t{index}" for index in range(1, 11)]
     data = {
         "anomalies": ids,
-        "items": [{"id": eid, "count": 30, "unit": "demo-svc", "entities": []} for eid in ids],
+        "items": [
+            {"id": eid, "count": 30, "unit": "demo-svc", "entities": []} for eid in ids
+        ],
     }
     monkeypatch.setattr(client, "probe", lambda *args, **kwargs: data)
     seen = {}
