@@ -1,6 +1,6 @@
 # CoAgentOS Linux 真机测试与问题修复手册
 
-> 本文档遵循 **CC-BY-SA 4.0** 协议。适用于在 Linux 主机（含 RTX 3050 Ti 4 GB / RTX 3050 8 GB / 4060 / T4 / 4090 / 云 GPU）上对 **CoAgentOS / SysDoctor + Studio v2** 进行真机测试与问题修复协作。
+> 本文档遵循 CC-BY-SA 4.0 协议。适用于在 Linux 主机（含 RTX 3050 Ti 4 GB / RTX 3050 8 GB / 4060 / T4 / 4090 / 云 GPU）上对 CoAgentOS / SysDoctor + Studio v2 进行真机测试与问题修复协作。
 >
 > 更多按显卡与引擎选型细节可参考 [LINUX_DEPLOY.md](./LINUX_DEPLOY.md)；基准口径与同类对比可参考 [SUBMISSION.md](./SUBMISSION.md)。
 
@@ -39,7 +39,7 @@ bash scripts/linux_setup.sh --profile local --backend auto --source modelscope -
 
 > 说明：
 > - 全部缓存和虚拟环境默认隔离在 `.coagent/` 下，不会污染系统 Python。
-> - 重跑 `scripts/linux_setup.sh` 会**自动保留**既有 `.env.local` 中的 `LLM_API_KEY`、`AIOS_SCHEDULER_POLICY` 与 `AIOS_PREFIX_TTL_S`（使用 `awk` 按键读取，不会 `source` 执行），放心重跑。
+> - 重跑 `scripts/linux_setup.sh` 会自动保留既有 `.env.local` 中的 `LLM_API_KEY`、`AIOS_SCHEDULER_POLICY` 与 `AIOS_PREFIX_TTL_S`（使用 `awk` 按键读取，不会 `source` 执行），放心重跑。
 > - 要求 Python 3.10 或 3.11（脚本会自动查找，或通过 `uv` 隔离）。
 
 ---
@@ -48,8 +48,8 @@ bash scripts/linux_setup.sh --profile local --backend auto --source modelscope -
 
 ### 方案 A：RTX 3050 / 3050 Ti 本地跑（最省心，推荐 Ollama）
 
-- **RTX 3050 Ti 4 GB**：不要硬上 vLLM 8B，优先用 `qwen3:1.7b`（稳）或 `qwen3:4b`（部分层会自动卸载到内存）。
-- **RTX 3050 8 GB**：优先用 `qwen3:4b`（或 vLLM `qwen3-4b-awq`）。
+- RTX 3050 Ti 4 GB：不要硬上 vLLM 8B，优先用 `qwen3:1.7b`（稳）或 `qwen3:4b`（部分层会自动卸载到内存）。
+- RTX 3050 8 GB：优先用 `qwen3:4b`（或 vLLM `qwen3-4b-awq`）。
 
 ```bash
 # 终端 1：启动 Ollama（开启 q8_0 KV 省显存）
@@ -60,7 +60,7 @@ ollama pull qwen3:4b      # 4GB 显存可换成 qwen3:1.7b
 bash scripts/launch_studio.sh
 ```
 
-打开浏览器访问 `http://127.0.0.1:7860`，在 **「设置 → 环境与部署向导 → 2A. 本地部署」** 核对 `Base URL = http://127.0.0.1:11434/v1`、模型名与已拉取模型一致，点击「保存并体检」。
+打开浏览器访问 `http://127.0.0.1:7860`，在「设置 → 环境与部署向导 → 2A. 本地部署」核对 `Base URL = http://127.0.0.1:11434/v1`、模型名与已拉取模型一致，点击「保存并体检」。
 
 ### 方案 B：控制面本地 + 云 GPU 跑 vLLM（推荐想测合规 `qwen3-8b-awq` 满血速度）
 
@@ -80,7 +80,7 @@ bash scripts/linux_setup.sh --profile cloud --skip-start
 bash scripts/launch_studio.sh
 ```
 
-打开 Studio 的 **「2B. 云算力 / API」** 选择预设（如通义 DashScope），填入你自己的 API Key，点击 **「保存并体检连通性」**。
+打开 Studio 的「2B. 云算力 / API」选择预设（如通义 DashScope），填入你自己的 API Key，点击「保存并体检连通性」。
 
 ---
 
@@ -93,14 +93,14 @@ bash scripts/launch_studio.sh
    - `linux_setup.sh` 与对应引擎启动命令
    - `.env.local` 预览（包含 `AIOS_SCHEDULER_POLICY=fifo` 与 `hrrn_prefix` 注释）、`config.yaml` 预览、可勾选部署清单
    - 在模型输入框输入 Hugging Face 仓库（如 `Qwen/Qwen3-4B-GGUF`）按回车，确认可正常返回预检结果。
-3. **跑一轮诊断与轨迹导出**：分别用回放模式和真实模式各跑一次诊断，确认：
+3. **跑一轮诊断与轨迹导出**：用回放模式和真实模式各跑一次诊断，确认：
    - 右侧证据链 / Trace 显示正常；
-   - 点击 **Perfetto 导出** 可下载 JSON，且能在 Perfetto UI（`https://ui.perfetto.dev`）正常打开；
+   - 点击 Perfetto 导出，可下载 JSON，且能在 Perfetto UI（`https://ui.perfetto.dev`）正常打开；
    - 沙盒 Diff / 校验 / 一键回滚按钮工作正常。
 4. **图表显示检查**：打开基准图表视图，确认：
-   - 上下文压缩图 `6000` 档显示 **`+1.8%`**（灰色/次要色），**不得再出现 `--1.8%`**；
+   - 上下文压缩图 `6000` 档显示 `+1.8%`（灰色/次要色），**不得再出现 `--1.8%`**；
    - [context_compression.svg](./charts/context_compression.svg) 与 [anomaly_recall.svg](./charts/anomaly_recall.svg) 预算单位显示为「字符」而非 `B`；
-   - `single_vs_multi` 表中 `Multi-Agent Parallel` 显示为 **`2.09×`**（不再是旧的 `2.11×`）。
+   - `single_vs_multi` 表中 `Multi-Agent Parallel` 显示为 `2.09×`（不再是旧的 `2.11×`）。
 5. **经验手册开关（可选）**：
    ```bash
    SD_USE_PLAYBOOK=1 bash scripts/launch_studio.sh

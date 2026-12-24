@@ -1,6 +1,6 @@
 # Linux 部署指南（含 RTX 3050 / 3050 Ti / 4060 / 4090 与低显存方案）
 
-> 本文档遵循 **CC-BY-SA 4.0** 协议。适用于在 Ubuntu / Debian / Fedora / Arch 等 Linux 主机上快速部署 **CoAgentOS / SysDoctor + Studio v2**。
+> 本文档遵循 CC-BY-SA 4.0 协议。适用于在 Ubuntu / Debian / Fedora / Arch 等 Linux 主机上快速部署 CoAgentOS / SysDoctor + Studio v2。
 
 ## 1. 一键自动化脚本（`scripts/linux_setup.sh`）
 
@@ -37,16 +37,16 @@ bash scripts/linux_setup.sh --profile local --install-rust
 
 ## 3. vLLM vs Ollama `q8_0` KV vs llama.cpp
 
-- **vLLM（推荐 ≥12 GB GPU）**：支持连续批处理（Continuous Batching）、`--enable-prefix-caching`（充分利用本仓库 Wave-1 共享前缀 69.8%–73.1%）与 `/metrics` 观测（配合 `sysdoctor/eval/prefix_cache_probe.py`）。启动脚本：`sysdoctor/profiles/serve_qwen3_awq_vllm.sh`。
-- **Ollama（推荐 4–8 GB 笔记本）**：安装轻量，支持 `OLLAMA_KV_CACHE_TYPE=q8_0`、`OLLAMA_FLASH_ATTENTION=1` 压缩 KV 显存；暴露 OpenAI 兼容地址 `http://127.0.0.1:11434/v1`。
-- **llama.cpp（`llama-server`）**：适合无 CUDA/受限容器环境直接运行 GGUF `Q4_K_M`，参数 `--ctx-size 4096 --cache-type-k q8_0 --cache-type-v q8_0 --parallel 2`。
+- vLLM（推荐 ≥12 GB GPU）：支持连续批处理（Continuous Batching）、`--enable-prefix-caching`（充分利用本仓库 Wave-1 共享前缀 69.8%–73.1%）与 `/metrics` 观测（配合 `sysdoctor/eval/prefix_cache_probe.py`）。启动脚本：`sysdoctor/profiles/serve_qwen3_awq_vllm.sh`。
+- Ollama（推荐 4–8 GB 笔记本）：安装轻量，支持 `OLLAMA_KV_CACHE_TYPE=q8_0`、`OLLAMA_FLASH_ATTENTION=1` 压缩 KV 显存；暴露 OpenAI 兼容地址 `http://127.0.0.1:11434/v1`。
+- llama.cpp（`llama-server`）：适合无 CUDA/受限容器环境直接运行 GGUF `Q4_K_M`，参数 `--ctx-size 4096 --cache-type-k q8_0 --cache-type-v q8_0 --parallel 2`。
 
 ## 4. 自定义 Hugging Face 模型工作流
 
-在 Studio v2 设置向导的 **「本地部署 → 搜索 Hugging Face / HF-Mirror」** 中：
+在 Studio v2 设置向导的「本地部署 → 搜索 Hugging Face / HF-Mirror」中：
 
 1. 输入关键词（如 `Qwen3-4B-AWQ` 或 `Ministral-3-8B`），选择源（国内建议 `hf-mirror`）；
-2. 点击「预检兼容性」，系统实时汇总 `.safetensors/.gguf/.bin` 权重体积、量化格式与显存余量，输出 **`舒适 / 紧凑 / 超出显存`** 状态与推荐后端；
+2. 点击「预检兼容性」，系统实时汇总 `.safetensors/.gguf/.bin` 权重体积、量化格式与显存余量，输出 `舒适 / 紧凑 / 超出显存` 状态与推荐后端；
 3. 确认合法且非 gated 后点击「下载」，下载完成后自动/手动触发 SHA-256 校验（命令行等价：`python scripts/download_model.py --verify <模型目录>`）。
 
 ## 5. 编译与基准测试 `sysprobe-rs`（Linux 必跑）
@@ -64,7 +64,7 @@ cargo build --release --locked
 cd ..
 ```
 
-Rust 工具链要求：**≥ 1.88**（`edition = "2024"`、`rust-version = "1.88"`）。编译完成后在 Linux 上重跑：
+Rust 工具链要求：≥ 1.88（`edition = "2024"`、`rust-version = "1.88"`）。编译完成后在 Linux 上重跑：
 
 ```bash
 python sysdoctor/eval/run_guardrail_matrix.py --out-dir runs/guardrail-matrix
