@@ -447,6 +447,21 @@ def _post(agent: str, query: LLMQuery, timeout: float) -> str:
     return str(body or "")
 
 
+def _no_think_extra_body(no_think: bool) -> dict[str, Any] | None:
+    """云端 OpenAI 兼容端点（如 SiliconFlow/DashScope）不识别 /no_think，需经 extra_body 关闭思考。"""
+    if not no_think:
+        return None
+    flag = os.getenv("SD_EXTRA_NO_THINK", "").strip().lower()
+    if flag in {"0", "false", "no"}:
+        return None
+    if flag in {"1", "true", "yes"}:
+        return {"enable_thinking": False}
+    base_url = os.getenv("LLM_BASE_URL", "").lower()
+    if any(host in base_url for host in ("siliconflow", "dashscope", "aliyuncs", "volces")):
+        return {"enable_thinking": False}
+    return None
+
+
 def chat_json(
     agent: str,
     system: str,
@@ -525,6 +540,7 @@ def chat_json(
     real_usage_acc: dict[str, int] | None = None
     last_think = ""
     last_raw = ""
+    extra_body = _no_think_extra_body(bool(cfg["no_think"]))
     for attempt in range(retries + 1):
         query = LLMQuery(
             messages=messages,
@@ -533,6 +549,7 @@ def chat_json(
             response_format=response_format,
             temperature=temperature,
             max_new_tokens=max_tokens,
+            extra_body=extra_body,
         )
         try:
             raw = _post(agent, query, timeout)

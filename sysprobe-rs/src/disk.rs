@@ -84,9 +84,32 @@ fn unescape_mount_field(raw: &str) -> String {
 /// 只负责"采"，不做阈值判断、不产 JSON，异常判定留给调用方。
 /// 单项失败（statvfs 出错、伪文件系统）直接跳过，绝不 panic。
 /// 同路径重复挂载时保留靠后的条目，与 Linux 挂载覆盖语义一致（如 ext4 覆盖 rootfs）。
+/// 解析 `SYSPROBE_INCLUDE_MOUNTS`（冒号分隔）白名单，允许在容器限容挂载场景显式纳入指定挂载点。
+fn parse_included_mounts(raw: &str) -> HashSet<String> {
+    raw.split(':')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            let trimmed = s.trim_end_matches('/');
+            if trimmed.is_empty() {
+                "/".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        })
+        .collect()
+}
+
+fn included_mounts_from_env() -> HashSet<String> {
+    std::env::var("SYSPROBE_INCLUDE_MOUNTS")
+        .map(|v| parse_included_mounts(&v))
+        .unwrap_or_default()
+}
+
 pub fn collect_mounts() -> Vec<MountInfo> {
     // 读不到 /proc/mounts 就返回空串，后面自然得到空列表，不会 panic。
     let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let included_mounts = included_mounts_from_env();
     let mut out: Vec<MountInfo> = vec![];
     let mut index_by_mount: HashMap<String, usize> = HashMap::new();
 
@@ -99,10 +122,10 @@ pub fn collect_mounts() -> Vec<MountInfo> {
         else {
             continue;
         };
-        if SKIP_FS.contains(&fs_type) {
+        let mount_path = unescape_mount_field(raw_mount);
+        if SKIP_FS.contains(&fs_type) && !included_mounts.contains(&mount_path) {
             continue;
         }
-        let mount_path = unescape_mount_field(raw_mount);
 
         // 真正的挂载点一定是目录。Docker 会把宿主机的单个文件挂进来
         // （如 /etc/hosts、/etc/hostname），它们不是文件系统，数字会误导模型。
@@ -789,5 +812,15 @@ mod tests {
         let file_target = format!("dir:{}", file.display());
         let file_output = probe(Some(&file_target)).unwrap();
         assert!(file_output["note"].as_str().unwrap().contains("不是目录"));
+    }
+
+    #[test]
+    fn parses_included_mounts_whitelist() {
+        let parsed = super::parse_included_mounts(" /tmp/demo/mnt/ : :/var/data/ ");
+        assert!(parsed.contains("/tmp/demo/mnt"));
+        assert!(parsed.contains("/var/data"));
+        assert_eq!(parsed.len(), 2);
+        let root_only = super::parse_included_mounts("/");
+        assert!(root_only.contains("/"));
     }
 }

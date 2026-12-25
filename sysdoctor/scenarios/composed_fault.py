@@ -73,6 +73,7 @@ threading.Thread(target=accept_loop, daemon=True).start()
 # journald 会把可执行文件名作为 SYSLOG_IDENTIFIER。外层把 python 二进制复制成
 # demo-svc 再运行，所以这里产生的日志 unit/identifier 也是 demo-svc。
 handler = logging.handlers.SysLogHandler(address="/dev/log")
+handler.setFormatter(logging.Formatter("demo-svc: %(message)s"))
 logger = logging.getLogger("demo-svc")
 logger.addHandler(handler)
 logger.setLevel(logging.INFO)
@@ -80,7 +81,10 @@ message = f"composed-write failed: {mount}/data/blob pid={os.getpid()} port={por
 
 
 def log_loop():
-    """持续写同一种错误：演示不依赖“启动后 5 分钟内必须立刻录制”。"""
+    """启动时先写出一批错误突发（>=20 条）再持续写入，避免刚启动即采集时未达阈值。"""
+    for _ in range(22):
+        logger.error(message)
+        time.sleep(0.02)
     while True:
         logger.error(message)
         time.sleep(1.0)
@@ -188,10 +192,27 @@ def stop_process(pid: int) -> None:
         os.kill(pid, signal.SIGKILL)
 
 
-def cleanup_mount(workdir: Path) -> None:
-    """卸载 loop 并脱离 loop 设备；每一步幂等，允许重复 stop。"""
+def clear_mount_contents(mount: Path) -> None:
+    """清空已有挂载点下的写入文件，保留挂载点目录本身以支持重复 start。"""
+    if not mount.exists():
+        return
+    for child in mount.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            try:
+                child.unlink()
+            except OSError:
+                pass
+
+
+def cleanup_mount(workdir: Path, *, existing_mount: bool = False) -> None:
+    """卸载 loop 并脱离 loop 设备；existing_mount 模式只清空内容不卸载。"""
     mount = workdir / "mnt"
     image = workdir / "disk.img"
+    if existing_mount:
+        clear_mount_contents(mount)
+        return
     if (
         mount.exists()
         and subprocess.run(["mountpoint", "-q", str(mount)], check=False).returncode
@@ -207,12 +228,12 @@ def cleanup_mount(workdir: Path) -> None:
 
 
 def start(args: argparse.Namespace) -> dict:
-    # 只允许普通用户启动：脚本内部会为 mount/losetup 精确提权。
-    # 若整个脚本用 sudo 跑，demo-svc 会变成 root，root 的 syslog 进入系统日志，
-    # 普通用户运行的 sysprobe 反而读不到，跨域日志关联会失效。
-    if os.geteuid() == 0:
+    # 默认要求普通用户启动；容器演示场景显式传 --allow-root 放行。
+    allow_root = bool(getattr(args, "allow_root", False))
+    existing_mount = bool(getattr(args, "existing_mount", False))
+    if os.geteuid() == 0 and not allow_root:
         raise RuntimeError(
-            "请以普通用户运行 start；脚本只在 mount/losetup/chown 时内部使用 sudo"
+            "请以普通用户运行 start；脚本只在 mount/losetup/chown 时内部使用 sudo（容器环境可加 --allow-root）"
         )
     workdir = Path(args.workdir).resolve()
     if meta_path(workdir).exists():
@@ -225,11 +246,18 @@ def start(args: argparse.Namespace) -> dict:
     mount.mkdir(parents=True, exist_ok=True)
 
     try:
-        run(["truncate", "-s", f"{args.disk_mb}M", str(image)])
-        run(["mkfs.ext4", "-q", str(image)])
-        run(["mount", "-o", "loop", str(image), str(mount)], sudo=True)
-        # ext4 loop 默认属于 root；chown 后填充文件和清理都不需要再提权。
-        run(["chown", f"{os.getuid()}:{os.getgid()}", str(mount)], sudo=True)
+        if existing_mount:
+            if not os.path.ismount(mount):
+                raise RuntimeError(
+                    f"--existing-mount 要求 {mount} 已是独立挂载点（例如 docker --tmpfs {mount}:rw,size=128m）"
+                )
+            clear_mount_contents(mount)
+        else:
+            run(["truncate", "-s", f"{args.disk_mb}M", str(image)])
+            run(["mkfs.ext4", "-q", str(image)])
+            run(["mount", "-o", "loop", str(image), str(mount)], sudo=True)
+            # ext4 loop 默认属于 root；chown 后填充文件和清理都不需要再提权。
+            run(["chown", f"{os.getuid()}:{os.getgid()}", str(mount)], sudo=True)
 
         python_bin = Path(sys.executable).resolve()
         service_bin = workdir / "demo-svc"
@@ -263,7 +291,8 @@ def start(args: argparse.Namespace) -> dict:
             "port": args.port,
             "workdir": str(workdir),
             "mount": str(mount),
-            "image": str(image),
+            "image": "" if existing_mount else str(image),
+            "existing_mount": existing_mount,
             "clients": args.clients,
             "fill_pct": args.fill_pct,
             "cpu": args.cpu,
@@ -280,7 +309,7 @@ def start(args: argparse.Namespace) -> dict:
         # 注入脚本必须“失败也干净”：半挂载/半进程比没有演示更危险。
         if "proc" in locals():
             stop_process(proc.pid)
-        cleanup_mount(workdir)
+        cleanup_mount(workdir, existing_mount=existing_mount)
         raise
 
 
@@ -290,22 +319,57 @@ def stop(args: argparse.Namespace) -> int:
     pid = int(meta.get("pid") or 0)
     if pid:
         stop_process(pid)
-    cleanup_mount(workdir)
+    mount = workdir / "mnt"
+    existing_mount = bool(meta.get("existing_mount")) or (
+        mount.exists() and not (workdir / "disk.img").exists() and os.path.ismount(mount)
+    )
+    cleanup_mount(workdir, existing_mount=existing_mount)
     # 只删除脚本自己创建的 workdir；拒绝删除根目录和 home，防止参数手滑。
     if workdir in (Path("/"), Path.home()):
         raise ValueError(f"拒绝清理危险目录：{workdir}")
-    shutil.rmtree(workdir, ignore_errors=True)
+    if existing_mount:
+        # 保留已挂载的 mnt 目录本身，仅清理 workdir 下其他临时文件。
+        if workdir.exists():
+            for child in workdir.iterdir():
+                if child == mount:
+                    continue
+                if child.is_dir() and not child.is_symlink():
+                    shutil.rmtree(child, ignore_errors=True)
+                else:
+                    try:
+                        child.unlink()
+                    except OSError:
+                        pass
+    else:
+        shutil.rmtree(workdir, ignore_errors=True)
     print(f"stopped: {workdir}")
     return 0
 
 
+def close_wait_count_from_proc(port: int, proc_tcp_paths: tuple[Path, ...] = (Path("/proc/net/tcp"), Path("/proc/net/tcp6"))) -> int:
+    """直接解析 /proc/net/tcp* 中状态为 08 (CLOSE_WAIT) 且匹配本地端口的条目。"""
+    port_hex = f":{port:04X}"
+    total = 0
+    readable = False
+    for path in proc_tcp_paths:
+        if not path.exists():
+            continue
+        readable = True
+        for line in path.read_text(encoding="utf-8", errors="ignore").splitlines()[1:]:
+            cols = line.split()
+            if len(cols) >= 4 and cols[3].upper() == "08" and cols[1].upper().endswith(port_hex):
+                total += 1
+    return total if readable else -1
+
+
 def close_wait_count(port: int) -> int:
-    """用 ss 统计当前 CLOSE_WAIT；没有 ss 时返回 -1，不影响演示主流程。"""
-    proc = run(["ss", "-tan", "state", "close-wait"], check=False)
-    if proc.returncode != 0:
-        return -1
-    suffix = f":{port}"
-    return sum(1 for line in proc.stdout.splitlines() if suffix in line)
+    """优先用 ss 统计当前 CLOSE_WAIT；容器未安装 ss 时回退解析 /proc/net/tcp。"""
+    if shutil.which("ss"):
+        proc = run(["ss", "-tan", "state", "close-wait"], check=False)
+        if proc.returncode == 0:
+            suffix = f":{port}"
+            return sum(1 for line in proc.stdout.splitlines() if suffix in line)
+    return close_wait_count_from_proc(port)
 
 
 def status(args: argparse.Namespace) -> int:
@@ -388,6 +452,16 @@ def main(argv: list[str] | None = None) -> int:
         dest="log",
         action="store_false",
         help="关闭持续错误日志，用于健康负对照",
+    )
+    start_parser.add_argument(
+        "--existing-mount",
+        action="store_true",
+        help="容器模式：跳过 mkfs.ext4/loop 挂载，直接复用已挂载的 workdir/mnt 限容文件系统",
+    )
+    start_parser.add_argument(
+        "--allow-root",
+        action="store_true",
+        help="容器模式：允许以 root 身份启动 demo-svc",
     )
     start_parser.set_defaults(func=start)
 

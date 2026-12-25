@@ -1140,7 +1140,7 @@
       const cmp = document.createElement("div");
       cmp.className = "cmp-bar";
       cmp.innerHTML =
-        `<span>串/并行对比：加速比 <strong>${esc(m.meta.speedup)}×</strong> · 总耗时减少 <strong>-${esc(m.meta.reduction_pct)}%</strong>${m.simulated ? "（模拟）" : ""}</span>` +
+        `<span>本次串/并行对比：加速比 <strong>${esc(m.meta.speedup)}×</strong> · 耗时${m.meta.reduction_pct >= 0 ? "减少" : "增加"} <strong>${Math.abs(Number(m.meta.reduction_pct)).toFixed(1)}%</strong>${m.simulated ? "（模拟）" : ""}</span>` +
         `<button type="button" class="link-btn" data-open-trace="1">查看甘特图</button>`;
       cmp.querySelector("[data-open-trace]")?.addEventListener("click", () => setDrawer(true, "trace"));
       root.appendChild(cmp);
@@ -1935,44 +1935,63 @@
   }
 
   function renderEfficiency() {
-    const arch = state.overview?.archived;
-    if (!arch) return;
+    const arch = state.overview?.archived || {};
     let sMs = 0, pMs = 0, sp = 0, red = 0, hint = "赛题要求耗时减少 ≥ 20%", sTasks = null, pTasks = null, statsObj = null;
 
+    const badge = $("effSourceBadge");
     if (state.effSrc === "latest") {
       if (state.lastBundle?.efficiency) {
         const e = state.lastBundle.efficiency;
         sMs = e.serial_ms; pMs = e.parallel_ms; sp = e.speedup; red = e.time_reduction_pct;
-        hint = (state.lastBundle.simulated ? "模拟对照 · " : "真实测量 · ") + `Amdahl 上限 ${e.amdahl_max_4x ?? "—"}×`;
+        hint = (state.lastBundle.simulated ? "本次模拟对照 · " : "本次真实测量 · ") + `Amdahl 上限 ${e.amdahl_max_4x ?? "—"}×`;
         sTasks = state.lastBundle.serial?.intervals;
         pTasks = state.lastBundle.primary?.intervals;
         statsObj = e;
       } else {
         hint = "本次会话未启用「串/并行对比」；打开后重跑即可生成";
       }
+      if (badge) {
+        const hasLatest = Boolean(state.lastBundle?.efficiency);
+        badge.textContent = hasLatest ? "本次实测" : "本次 · 暂无数据";
+        badge.className = hasLatest ? "badge accent" : "badge warn";
+      }
     } else if (state.effSrc === "live_bench" && arch.live_bench) {
       const b = arch.live_bench, t = arch.live_bench_timeline;
       sMs = b.serial_mean_ms; pMs = b.parallel_mean_ms; sp = b.speedup; red = b.time_reduction_pct;
-      hint = `T4 固定回放归档（${b.ok?.parallel ?? 3} 轮均值）· Amdahl 上限 ${t?.efficiency?.amdahl_max_4x ?? "—"}×`;
+      hint = `历史归档 · 非本次运行：T4 固定回放（${b.ok?.parallel ?? 3} 轮均值，Qwen3-8B-GPTQ-Int4）· Amdahl 上限 ${t?.efficiency?.amdahl_max_4x ?? "—"}×`;
       sTasks = t?.serial_tasks;
       pTasks = t?.parallel_tasks;
       statsObj = b;
+      if (badge) {
+        badge.textContent = "历史归档";
+        badge.className = "badge neutral";
+      }
     } else if (arch.live_direct) {
       const b = arch.live_direct, t = arch.live_direct_timeline;
       sMs = b.serial_mean_ms; pMs = b.parallel_mean_ms; sp = b.speedup; red = b.time_reduction_pct;
-      hint = `Qwen3-8B T4 真机归档（${b.ok?.parallel ?? 3} 轮均值）· Amdahl 上限 ${t?.efficiency?.amdahl_max_4x ?? "—"}×`;
+      hint = `历史归档 · 非本次运行：Qwen3-8B-GPTQ-Int4 T4 真机（${b.ok?.parallel ?? 3} 轮均值）· Amdahl 上限 ${t?.efficiency?.amdahl_max_4x ?? "—"}×`;
       sTasks = t?.serial_tasks;
       pTasks = t?.parallel_tasks;
       statsObj = b;
+      if (badge) {
+        badge.textContent = "历史归档";
+        badge.className = "badge neutral";
+      }
     }
 
     $("effSerial").textContent = sMs ? `${(sMs / 1000).toFixed(2)}s` : "—";
     $("effParallel").textContent = pMs ? `${(pMs / 1000).toFixed(2)}s` : "—";
     $("effSpeedup").textContent = sp ? `${sp.toFixed(2)}×` : "—";
-    $("effReduction").textContent = red ? `-${red.toFixed(1)}%` : "—";
+    const redLabel = $("effReductionLabel");
+    if (redLabel) redLabel.textContent = red < 0 ? "耗时增加" : "耗时减少";
+    const redEl = $("effReduction");
+    redEl.textContent = red ? `${Math.abs(red).toFixed(1)}%` : "—";
+    redEl.className = red >= 20 ? "ok-text" : "warn-text";
     $("effThresholdFill").style.width = `${Math.min(100, Math.max(0, red))}%`;
     $("effThresholdFill").style.background = red >= 20 ? cssVar("--ok") : cssVar("--warn");
-    $("effThresholdLabel").textContent = red ? `${red >= 20 ? "达标" : "未达标"} (${red.toFixed(1)}%)` : "—";
+    $("effThresholdLabel").textContent = red
+      ? (red >= 20 ? `达标 (${red.toFixed(1)}%)` : red < 0 ? `未达标（耗时增加 ${Math.abs(red).toFixed(1)}%）` : `未达标 (${red.toFixed(1)}%)`)
+      : "—";
     $("effMetaHint").textContent = hint;
 
     // Render Round 2 statistical rigor chips (interleaved ABBA / p-value / CI95 / cold-vs-warm) when present
@@ -2078,7 +2097,7 @@
       const mp = Object.fromEntries(tasks.map((t) => [t.task, t]));
       svg +=
         `<text x="2" y="${y0 + 10}" font-size="11.5" font-weight="600" fill="${esc(fg)}">${esc(lbl)}</text>` +
-        `<text x="${W - R}" y="${y0 + 10}" text-anchor="end" font-size="10.5" fill="${esc(sub)}" font-family="monospace">${tot.toFixed(0)}ms</text>`;
+        `<text x="${W - R}" y="${y0 + 10}" text-anchor="end" font-size="10.5" fill="${esc(sub)}" font-family="monospace">区间 ${tot.toFixed(0)}ms</text>`;
       order.forEach((tid, i) => {
         const y = y0 + 16 + i * rowH;
         if (i % 2 === 1) {
@@ -2181,7 +2200,7 @@
     }).join("");
 
     const noteParts = [];
-    if (gm.sysprobe_binary_present === false) noteParts.push("Windows 无 Linux sysprobe 二进制，当前命令护栏由 Python 严格回退验证");
+    if (gm.sysprobe_binary_present === false) noteParts.push("未检测到 Linux sysprobe 二进制，当前命令护栏由 Python 严格回退验证");
     if (gm.generated_at_utc) noteParts.push(`生成于 ${String(gm.generated_at_utc).replace("T", " ").slice(0, 19)} UTC`);
     $("guardrailNote").textContent = noteParts.join(" · ");
 
@@ -2622,34 +2641,28 @@
     try {
       const summary = await api("/api/benchmarks/summary");
       _cachedCharts = window.CoCharts.renderAll(summary);
-      if (grid) {
-        grid.innerHTML = _cachedCharts.map((c) =>
-          `<div class="chart-tile">` +
-            `<div class="chart-tile-head"><strong>${esc(c.title)}</strong>` +
-              `<div class="inline-actions">` +
-                `<button type="button" class="link-btn" data-chart-svg="${esc(c.id)}">SVG</button>` +
-                `<button type="button" class="link-btn" data-chart-png="${esc(c.id)}">PNG</button>` +
-              `</div>` +
+      const banner = `<div class="mini-hint" style="grid-column:1/-1">以下图表均为历史归档基准（Qwen3-8B-GPTQ-Int4 · Tesla T4 实测/回放与确定性离线基准），不是本次运行的结果。</div>`;
+      const tileHtml = (c, modal) =>
+        `<div class="chart-tile">` +
+          `<div class="chart-tile-head"><strong>${esc(c.title)}</strong>` +
+            `<div class="inline-actions">` +
+              (modal
+                ? `<button type="button" class="btn sm" data-chart-svg="${esc(c.id)}">导出 SVG</button>` +
+                  `<button type="button" class="btn sm primary" data-chart-png="${esc(c.id)}">导出 2× PNG</button>`
+                : `<button type="button" class="link-btn" data-chart-svg="${esc(c.id)}">SVG</button>` +
+                  `<button type="button" class="link-btn" data-chart-png="${esc(c.id)}">PNG</button>`) +
             `</div>` +
-            `<div class="chart-tile-svg">${c.svg}</div>` +
-          `</div>`
-        ).join("");
+          `</div>` +
+          `<div class="chart-tile-svg">${c.svg}</div>` +
+        `</div>`;
+      if (grid) {
+        grid.innerHTML = banner + _cachedCharts.map((c) => tileHtml(c, false)).join("");
         bindChartExportButtons(grid);
       }
       if (openModal) {
         const body = $("chartModalBody");
         if (body) {
-          body.innerHTML = _cachedCharts.map((c) =>
-            `<div class="chart-tile">` +
-              `<div class="chart-tile-head"><strong>${esc(c.title)}</strong>` +
-                `<div class="inline-actions">` +
-                  `<button type="button" class="btn sm" data-chart-svg="${esc(c.id)}">导出 SVG</button>` +
-                  `<button type="button" class="btn sm primary" data-chart-png="${esc(c.id)}">导出 2× PNG</button>` +
-                `</div>` +
-              `</div>` +
-              `<div class="chart-tile-svg">${c.svg}</div>` +
-            `</div>`
-          ).join("");
+          body.innerHTML = banner + _cachedCharts.map((c) => tileHtml(c, true)).join("");
           bindChartExportButtons(body);
         }
         if (!$("chartModal").open) $("chartModal").showModal();

@@ -1078,7 +1078,12 @@ def _format_diagnosis_prose(
                 f"- **{rc.get('id', 'rc')}**（置信度 `{rc.get('confidence', 0):.2f}`）：{rc.get('summary', '')}  \n  支撑发现：{refs}"
             )
     else:
-        lines.append(f"### 诊断状态：{primary.get('status')}")
+        status = primary.get("status") or "unknown"
+        corr = primary.get("correctness") or []
+        corr_ok = sum(1 for c in corr if c.get("ok"))
+        audit_txt = f" · 正确性审计 {corr_ok}/{len(corr)}" if corr else ""
+        partial_note = "（结果不完整，未形成有证据支持的根因）" if primary.get("partial") else ""
+        lines.append(f"### 诊断状态：{status}{partial_note}{audit_txt}")
         if primary.get("error"):
             lines.append(f"错误：{primary['error']}")
 
@@ -1100,10 +1105,12 @@ def _format_diagnosis_prose(
 
     if eff:
         lines.append("")
-        tag = "模拟对照，非真实 GPU 性能" if simulated else "真实测量"
+        tag = "本次模拟对照，非真实 GPU 性能" if simulated else "本次真实测量"
+        red = float(eff["time_reduction_pct"])
+        change = f"减少 **{red:.1f}%**" if red >= 0 else f"增加 **{abs(red):.1f}%**"
         lines.append(
-            f"> **串/并行 A/B 对比（{tag}）**：串行 `{eff['serial_ms'] / 1000:.2f}s` → 并行 `{eff['parallel_ms'] / 1000:.2f}s`，"
-            f"加速比 **`{eff['speedup']:.2f}×`**，总时间减少 **`-{eff['time_reduction_pct']:.1f}%`**（赛题要求 ≥ 20%）。"
+            f"> **本次串/并行 A/B 对比（{tag}）**：串行 `{eff['serial_ms'] / 1000:.2f}s` → 并行 `{eff['parallel_ms'] / 1000:.2f}s`，"
+            f"加速比 **`{eff['speedup']:.2f}×`**，耗时{change}（赛题要求减少 ≥ 20%）。"
         )
 
     if diffs:

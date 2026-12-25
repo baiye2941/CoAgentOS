@@ -326,7 +326,8 @@
         <div class="section-sep"></div>
 
         <div class="dr-subhead wrap">
-          <strong>串/并行甘特对比</strong>
+          <strong>串/并行性能对比</strong>
+          <span class="badge neutral" id="effSourceBadge">历史归档</span>
           <div class="seg-group sm" id="effSourceGroup" role="group" aria-label="性能数据源">
             <button class="seg active" type="button" data-src="live_direct">归档 T4</button>
             <button class="seg" type="button" data-src="live_bench">T4 回放</button>
@@ -337,7 +338,7 @@
           <div><span>串行耗时</span><strong id="effSerial">—</strong></div>
           <div><span>并行耗时</span><strong id="effParallel">—</strong></div>
           <div><span>加速比</span><strong class="accent-text" id="effSpeedup">—</strong></div>
-          <div><span>耗时减少</span><strong class="ok-text" id="effReduction">—</strong></div>
+          <div><span id="effReductionLabel">耗时减少</span><strong class="ok-text" id="effReduction">—</strong></div>
         </div>
         <div class="threshold-wrap">
           <div class="threshold-head">
@@ -359,12 +360,14 @@
           <div class="eff-stats-row" id="contextMetricsChips"></div>
         </div>
         <div class="viz-box" id="ganttContainer"></div>
+        <div class="mini-hint">甘特图仅展示任务区间（相对首个任务起点），与上方端到端耗时口径不同。</div>
 
         <div class="section-sep"></div>
+        <div class="mini-hint" id="archiveScopeHint">以下为历史归档对照（Qwen3-8B-GPTQ-Int4 · Tesla T4 实测与回放），不是本次运行的结果。</div>
 
         <div class="dr-subhead">
           <strong>Single-Agent 对照</strong>
-          <span class="muted">Qwen3-8B T4 归档</span>
+          <span class="badge neutral">历史归档 · Qwen3-8B T4</span>
         </div>
         <div class="table-wrap">
           <table class="mini-table">
@@ -377,6 +380,7 @@
 
         <div class="dr-subhead">
           <strong>场景正确性矩阵</strong>
+          <span class="badge neutral">历史归档</span>
           <span class="badge pass" id="matrixSummary">—</span>
         </div>
         <div class="table-wrap">
@@ -409,6 +413,7 @@
           <div class="section-sep" style="margin-bottom:10px"></div>
           <div class="dr-subhead">
             <strong>性能对比与绘图画廊</strong>
+            <span class="badge neutral">历史归档</span>
             <div class="inline-actions">
               <button class="btn sm" id="refreshChartsBtn" type="button">刷新</button>
               <button class="btn sm primary" id="openChartModalBtn" type="button">大图导出</button>
@@ -808,7 +813,7 @@
   <dialog class="modal" id="chartModal" aria-label="性能图表导出画廊">
     <div class="chart-modal-card">
       <div class="modal-head">
-        <strong>性能对比与绘图画廊（可导出 SVG / 2× PNG）</strong>
+        <strong>性能对比与绘图画廊 <span class="badge neutral">历史归档</span></strong>
         <button class="icon-btn sm" id="closeChartModalBtn" type="button" title="关闭 (Esc)" aria-label="关闭图表窗口">
           <span data-icon="close" data-icon-size="15"></span>
         </button>
