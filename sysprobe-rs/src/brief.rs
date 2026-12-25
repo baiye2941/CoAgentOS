@@ -92,29 +92,9 @@ pub(crate) fn cpu_count() -> u32 {
     n.max(1) as u32
 }
 
-/// 从 /proc/meminfo 取一个以 kB 计的字段（如 MemTotal、MemAvailable）。
-///
-/// meminfo 每行格式："MemTotal:  16384000 kB"。
-/// 切冒号取键、按空白取值即可，不需要正则。
-pub(crate) fn meminfo_kb(key: &str) -> f64 {
-    read_proc("/proc/meminfo")
-        .lines()
-        .find_map(|l| {
-            // "MemTotal:" -> "MemTotal"，比对键名
-            let (k, rest) = l.split_once(':')?;
-            if k.trim() == key {
-                // 第一列是数值（kB），直接解析
-                rest.split_whitespace().next()?.parse::<f64>().ok()
-            } else {
-                None
-            }
-        })
-        .unwrap_or(0.0)
-}
-
 /// 单次扫描 `/proc/meminfo` 同时提取两个 kB 字段，避免 `mem_gb()` 重复读取伪文件。
 ///
-/// 两个键都命中后立即提前结束遍历；缺失键返回 `0.0`，语义与两次 `meminfo_kb()` 一致。
+/// 两个键都命中后立即提前结束遍历；缺失键返回 `0.0`。
 pub(crate) fn meminfo_pair(key_a: &str, key_b: &str) -> (f64, f64) {
     let mut val_a = None;
     let mut val_b = None;

@@ -250,14 +250,19 @@ def _ensure_pip_in_venv(py_bin: Path, uv: str | None, env: dict[str, str]) -> No
         )
 
 
-def _write_windows_ascii_pth(venv_dir: Path) -> None:
-    """Work around CPython 3.11 GBK site.py bug when workspace path contains CJK.
+def _write_coagent_paths_pth(venv_dir: Path) -> None:
+    """Expose workspace source dirs (Cerebrum / hive / sysdoctor) inside the isolated venv.
 
     Computes the real path from `venv_dir` to `REPO_ROOT` (instead of assuming a
-    fixed `../..` depth), and encodes non-ASCII characters as ASCII escapes.
+    fixed `../..` depth), and encodes non-ASCII characters as ASCII escapes to
+    work around the CPython 3.11 GBK site.py bug on Windows with CJK paths.
     """
-    sp = venv_dir / "Lib" / "site-packages"
-    if not sp.exists():
+    if os.name == "nt":
+        sp = venv_dir / "Lib" / "site-packages"
+    else:
+        candidates = sorted((venv_dir / "lib").glob("python*/site-packages"))
+        sp = candidates[-1] if candidates else None
+    if sp is None or not sp.exists():
         return
     for pth in sp.glob("_editable_impl_*.pth"):
         pth.unlink(missing_ok=True)
@@ -267,12 +272,15 @@ def _write_windows_ascii_pth(venv_dir: Path) -> None:
     except ValueError:
         # 跨盘符场景下无法计算相对路径，回退到 ASCII 转义的绝对路径
         base_expr = repr(str(REPO_ROOT.resolve()))
+    # .pth 每行在独立的 exec 作用域执行：列表推导不能引用同一行里赋值的局部变量，
+    # 因此直接以内联表达式构造路径，避免 `_r` 在推导作用域中不可见。
+    root_expr = f"os.path.abspath({base_expr})"
     line = (
         "import os, sys; "
-        f"_r = os.path.abspath({base_expr}); "
-        "[sys.path.insert(0, os.path.join(_r, p)) "
-        "for p in ('Cerebrum', 'hive', 'sysdoctor') "
-        "if os.path.isdir(os.path.join(_r, p))]\n"
+        "sys.path[0:0] = [p for p in ["
+        f"os.path.join({root_expr}, d) "
+        "for d in ('Cerebrum', 'hive', 'sysdoctor')] "
+        "if os.path.isdir(p)]\n"
     )
     (sp / "_coagent_paths.pth").write_bytes(
         line.encode("ascii", errors="backslashreplace")
@@ -386,8 +394,7 @@ def install_studio(env: dict[str, str]) -> int:
         )
 
     _ensure_pip_in_venv(py_bin, uv, env)
-    if os.name == "nt":
-        _write_windows_ascii_pth(venv_dir)
+    _write_coagent_paths_pth(venv_dir)
     print(f"[OK] Studio 隔离环境已就绪: {py_bin}")
     return 0
 

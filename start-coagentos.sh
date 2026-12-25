@@ -144,8 +144,16 @@ else:
 PY
 )"
 
-STUDIO_URL="http://127.0.0.1:${PORT}"
-echo "[CoAgentOS] Starting Studio at ${STUDIO_URL} (isolated dir: ${COAGENT_DIR})"
+STUDIO_HOST="${STUDIO_HOST:-127.0.0.1}"
+if [[ "$STUDIO_HOST" == "0.0.0.0" || "$STUDIO_HOST" == "::" ]]; then
+  STUDIO_URL="http://127.0.0.1:${PORT}"
+else
+  STUDIO_URL="http://${STUDIO_HOST}:${PORT}"
+fi
+echo "[CoAgentOS] Starting Studio at ${STUDIO_URL} (bind: ${STUDIO_HOST}, isolated dir: ${COAGENT_DIR})"
+if [[ "$STUDIO_HOST" != "127.0.0.1" && "$STUDIO_HOST" != "localhost" && "$STUDIO_HOST" != "::1" && -z "${COAGENT_TOKEN:-}" ]]; then
+  echo "[WARN] STUDIO_HOST=${STUDIO_HOST} 为非本机回环地址且未设置 COAGENT_TOKEN，/api/* 将无鉴权暴露。" >&2
+fi
 
 cd "$APP_DIR"
 SERVER_PID=""
@@ -157,7 +165,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-"$VENV_PY" -m sysdoctor_core.studio --host 127.0.0.1 --port "$PORT" &
+"$VENV_PY" -m sysdoctor_core.studio --host "$STUDIO_HOST" --port "$PORT" &
 SERVER_PID=$!
 
 # Poll /api/health (fallback /api/overview) before opening the default browser.
