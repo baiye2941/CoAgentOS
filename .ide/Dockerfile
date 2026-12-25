@@ -28,6 +28,7 @@ RUN apt-get update \
         gettext \
         openssh-server \
         rsyslog \
+        zsh \
     && rm -rf /var/lib/apt/lists/*
 
 # 容器无法读取 /proc/kmsg，关闭 imklog；log 探针在容器里回退读 /var/log/syslog。
@@ -57,6 +58,24 @@ RUN set -eux; \
         'registry = "sparse+https://rsproxy.cn/index/"' \
         > "${CARGO_HOME}/config.toml"; \
     chmod -R a+rwx "${RUSTUP_HOME}" "${CARGO_HOME}"
+
+# WebIDE 单容器化: 安装 code-server 后, CNB 云原生开发改为在本容器内运行 WebIDE。
+# 双容器模式下插件装在平台托管的 code-server 容器中, 出问题无法排查、无法恢复。
+RUN curl -fsSL https://code-server.dev/install.sh | sh \
+    && code-server --version
+
+# CodeBuddy 插件 (Tencent-Cloud.coding-copilot) 预装进 code-server:
+# 优先按 ID 装 (open-vsx), 没有时回退从官方市场下载 VSIX 安装。
+# 失败不阻断镜像构建 (打上醒目标记), 保证开发环境仍可启动, 便于下轮修。
+RUN set -ux; \
+    if ! code-server --install-extension tencent-cloud.coding-copilot; then \
+        mkdir -p /tmp/cb-ext; \
+        curl -fsSL -m 300 -o /tmp/cb-ext/codebuddy.vsix \
+            "https://tencent-cloud.gallery.vsassets.io/_apis/public/gallery/publisher/Tencent-Cloud/extension/coding-copilot/latest/assetbyname/Microsoft.VisualStudio.Services.VSIXPackage"; \
+        code-server --install-extension /tmp/cb-ext/codebuddy.vsix \
+            && rm -rf /tmp/cb-ext \
+            || echo "!!! CODEBUDDY INSTALL FAILED !!!"; \
+    fi
 
 # uv: 固定版本, 走国内镜像
 ARG UV_VERSION=0.13.3
